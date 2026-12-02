@@ -19,6 +19,12 @@ Ticket 18 moved the last AI search literals into that same object. The behavior 
 
 `ai.explore_radius` is already 4. It is the explore disk, not the found search.
 
+## Personalities
+
+Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multiplier sets. Every profile requires `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`, each a number. `ai.rival_profiles` is one profile name per non-human player, in player-index order. A missing key, a missing multiplier, an unknown name, or the wrong length fails the load. There is no silent 1.0.
+
+`GameConfig.ai_effective` applies `roundi(base * multiplier)` for the five score weights and `maxi(1, roundi(base * multiplier))` for `military_target`. The human has no profile and keeps the base. Shipped assignment: player 1 `aggressive`, player 2 `settler`. `balanced` is all 1.0. `mage` is in the file and is not the default pairing. The multiplier table is an assumption, recorded in `docs/agreed_defaults.md`.
+
 Combatant candidates are the unit table where `combatant` is true. The fill order is warrior, then archer, then scout, then any other combatant. Building candidates are `CityRules.BUILDING_IDS`. The placement order is granary, then lumber mill, then mana well. Those two orders are the policy. They are not a second copy of the unit or building stats.
 
 ## Spell cap

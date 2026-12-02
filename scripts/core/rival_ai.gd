@@ -1,8 +1,9 @@
 class_name RivalAI
 extends RefCounted
 
-## One player's turn. Calls GameSetup only. No search, no personality.
-## The same board and config always pick the same actions. Scores are integers.
+## One player's turn. Calls GameSetup only. No search.
+## Personality is GameConfig.ai_effective: six multipliers on the acting rival.
+## The same board, config, and profiles always pick the same actions. Scores are integers.
 ## A negative score is not taken. Ties keep the earlier candidate: ability order,
 ## then axial q, then axial r.
 
@@ -88,7 +89,7 @@ static func _best_action(setup: GameSetup, unit: PlayerState.UnitState) -> Dicti
 				continue
 			_consider(best, _attack_score(setup, preview), "ability", ability_id, cell)
 	if unit.unit_type == "settler" and setup.can_found(unit).is_empty() and _good_found(setup, unit, unit.cell):
-		_consider(best, setup.config.ai_weight_found, "found", "", unit.cell)
+		_consider(best, setup.config.ai_effective(unit.owner, "weight_found"), "found", "", unit.cell)
 	_consider_moves(setup, unit, best)
 	return best
 
@@ -117,7 +118,7 @@ static func _consider_moves(setup: GameSetup, unit: PlayerState.UnitState, best:
 			continue
 		var score := 0
 		if setup.capture_destination(unit, cell):
-			score = setup.config.ai_weight_capture
+			score = setup.config.ai_effective(unit.owner, "weight_capture")
 		elif goal != NO_CELL:
 			var gain := origin_dist - Hex.distance(Hex.offset_to_axial(cell), Hex.offset_to_axial(goal))
 			if gain > 0:
@@ -380,7 +381,7 @@ static func _produce(setup: GameSetup, player: int) -> void:
 		if city.player != player or not city.queue.is_empty():
 			continue
 		var item := ""
-		if military < setup.config.ai_military_target:
+		if military < setup.config.ai_effective(player, "military_target"):
 			item = _next_military(setup, player)
 			military += 1
 		elif cities == 1 and not settler_busy and city.population >= setup.config.unit("settler").min_city_size:
@@ -591,13 +592,13 @@ static func _spell_score(setup: GameSetup, player: int, land_id: String, preview
 		var here: Vector2i = cell
 		var owner := setup.owner_at(here)
 		if improve and (owner == player or (owner == -1 and _near_own_city(setup, player, here))):
-			score += setup.config.ai_weight_improve
+			score += setup.config.ai_effective(player, "weight_improve")
 		elif improve and owner != player and owner != -1:
-			score -= setup.config.ai_weight_improve
+			score -= setup.config.ai_effective(player, "weight_improve")
 		elif worsen and owner != player and owner != -1:
-			score += setup.config.ai_weight_worsen
+			score += setup.config.ai_effective(player, "weight_worsen")
 		elif worsen and owner == player:
-			score -= setup.config.ai_weight_worsen
+			score -= setup.config.ai_effective(player, "weight_worsen")
 	return score
 
 

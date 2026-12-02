@@ -192,7 +192,42 @@
     "weight_volcanic": 40,
     "improve_lands": ["forest", "hills", "plains"],
     "worsen_lands": ["water", "volcanic"],
-    "min_spell_score": 8
+    "min_spell_score": 8,
+    "profiles": {
+      "balanced": {
+        "weight_found": 1.0,
+        "weight_capture": 1.0,
+        "weight_improve": 1.0,
+        "weight_worsen": 1.0,
+        "weight_explore": 1.0,
+        "military_target": 1.0
+      },
+      "aggressive": {
+        "weight_found": 0.5,
+        "weight_capture": 2.0,
+        "weight_improve": 1.0,
+        "weight_worsen": 2.0,
+        "weight_explore": 0.5,
+        "military_target": 2.0
+      },
+      "settler": {
+        "weight_found": 2.0,
+        "weight_capture": 0.5,
+        "weight_improve": 1.0,
+        "weight_worsen": 0.5,
+        "weight_explore": 2.0,
+        "military_target": 0.5
+      },
+      "mage": {
+        "weight_found": 1.0,
+        "weight_capture": 1.0,
+        "weight_improve": 2.0,
+        "weight_worsen": 2.0,
+        "weight_explore": 1.0,
+        "military_target": 1.0
+      }
+    },
+    "rival_profiles": ["aggressive", "settler"]
   },
   "log": {
     "enabled": true,
