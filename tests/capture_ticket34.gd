@@ -55,15 +55,17 @@ func _run() -> void:
 		return
 	if not _labels(game, "(aggressive)", "(settler)"):
 		return
+	_park_human(setup)
 	_reveal_human(setup)
+	_clear_view(game)
 	game._refresh_board()
 	_focus(game, 1)
-	for _frame in 3:
+	for _frame in 4:
 		await process_frame
 	if not await _save("/opt/cursor/artifacts/ticket34_aggressive.png"):
 		return
 	_focus(game, 2)
-	for _frame in 3:
+	for _frame in 4:
 		await process_frame
 	if not await _save("/opt/cursor/artifacts/ticket34_settler.png"):
 		return
@@ -115,6 +117,22 @@ func _end_turns(game: Node, count: int) -> bool:
 	return true
 
 
+func _park_human(setup: GameSetup) -> void:
+	for unit in setup.players[setup.human_index].units:
+		unit.ap = 0
+		unit.order = "skip"
+
+
+func _clear_view(game: Node) -> void:
+	if game.has_method("_cancel_advance"):
+		game._cancel_advance()
+	game.set("_selected_id", -1)
+	game.set("_selected_city_id", -1)
+	game.set("_panel_city_id", -1)
+	if game.has_method("_clear_hover"):
+		game._clear_hover()
+
+
 func _reveal_human(setup: GameSetup) -> void:
 	var fog := setup.fog
 	for row in fog.height:
@@ -124,16 +142,31 @@ func _reveal_human(setup: GameSetup) -> void:
 
 func _focus(game: Node, player: int) -> void:
 	var setup := game.get("setup") as GameSetup
-	var cell := setup.players[player].units[0].cell if not setup.players[player].units.is_empty() else Vector2i.ZERO
+	if game.has_method("_cancel_advance"):
+		game._cancel_advance()
+	var cell := Vector2i.ZERO
+	var cities := 0
+	var military := 0
 	for city in setup.cities:
 		if city.player == player:
-			cell = city.cell
-			break
-	var camera := game.get_node("Camera") as Camera2D
+			if cities == 0:
+				cell = city.cell
+			cities += 1
+	for unit in setup.players[player].units:
+		if setup.config.unit(unit.unit_type).combatant:
+			military += 1
+		if cities == 0 and cell == Vector2i.ZERO:
+			cell = unit.cell
+	print("FOCUS player ", player, " cell ", cell, " cities ", cities, " military ", military)
 	var map := game.get_node("%Map") as TileMapLayer
-	camera.zoom = Vector2(1.2, 1.2)
-	camera.position = map.map_to_local(cell)
+	var camera := game.get_node("%Camera") as Camera2D
+	var local: Vector2 = map.map_to_local(cell)
+	# Pull the city a little above center so the top bar does not cover it.
+	var zoom := 0.95
+	camera.zoom = Vector2(zoom, zoom)
+	camera.position = local - (Vector2(1280, 620) - Vector2(1280, 720)) / zoom
 	game._clamp_camera()
+	print("CAMERA ", camera.position, " zoom ", camera.zoom)
 
 
 func _pin_config() -> bool:
