@@ -205,7 +205,26 @@ func _test_config() -> void:
 	]
 	for path in ai_keys:
 		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
+	var profile_paths: PackedStringArray = ["ai.rival_profiles"]
+	for profile_name in GameConfig.AI_PROFILE_IDS:
+		for field in GameConfig.AI_PROFILE_FIELDS:
+			profile_paths.append("ai.profiles.%s.%s" % [profile_name, field])
+	for path in profile_paths:
+		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
+	var no_profiles: Dictionary = raw.duplicate(true)
+	(no_profiles["ai"] as Dictionary).erase("profiles")
+	_ok(GameConfig.missing_paths(no_profiles).has("ai.profiles.balanced.weight_found"), "missing ai.profiles is reported")
+	var dropped_field: Dictionary = raw.duplicate(true)
+	(((dropped_field["ai"] as Dictionary)["profiles"] as Dictionary)["mage"] as Dictionary).erase("weight_worsen")
+	_ok(GameConfig.missing_paths(dropped_field).has("ai.profiles.mage.weight_worsen"), "a missing profile field is reported")
+	var short_list: Dictionary = raw.duplicate(true)
+	(short_list["ai"] as Dictionary)["rival_profiles"] = ["aggressive"]
+	_ok(_error_has(GameConfig.profile_errors(short_list), "one profile per non-human"), "a short rival_profiles list fails")
+	var unknown_profile: Dictionary = raw.duplicate(true)
+	(unknown_profile["ai"] as Dictionary)["rival_profiles"] = ["aggressive", "nope"]
+	_ok(_error_has(GameConfig.profile_errors(unknown_profile), "unknown profile"), "an unknown profile name fails")
 	_ok(cfg.ai_enabled and cfg.ai_military_target == 3 and cfg.ai_explore_radius == 4, "ai defaults")
+	_ok(cfg.ai_profile_name(0).is_empty() and cfg.ai_profile_name(1) == "aggressive" and cfg.ai_profile_name(2) == "settler", "shipped rivals are aggressive then settler")
 	var ability_keys: PackedStringArray = [
 		"abilities.strike.name",
 		"abilities.strike.target",
@@ -410,6 +429,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: orders": ["units.skip_enabled", "units.fortify_enabled", "units.fortify_defense_bonus", "units.end_turn_warns_if_unordered"],
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
 		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score"],
+		"AI personalities": _personality_paths(),
 	}
 
 
@@ -3469,6 +3489,8 @@ func _test_win_loss() -> void:
 	game.config.score_per_population = 6
 	_ok(game.score(0) == 7 * 4 + 5 + 6, "tuned score weights")
 	_ok(game.score_line(0) == "You %d" % game.score(0), "the top-bar line uses the live score")
+	_ok(game.score_line(1) == "Rival 2 (aggressive) %d" % game.score(1), "a rival score line names its profile")
+	_ok(game.score_line(2) == "Rival 3 (settler) %d" % game.score(2), "the second rival names its own profile")
 	game.config.score_per_tile = 1
 	game.config.score_per_city = 10
 	game.config.score_per_population = 3
@@ -3699,9 +3721,10 @@ func _test_game_log() -> void:
 		var logged: Dictionary = start_players[i]
 		var player := started.players[i]
 		var expected_name := MatchResult.player_name(player.index, started.human_index)
-		if int(logged["index"]) != player.index or str(logged["name"]) != expected_name or str(logged["color"]) != player.color or bool(logged["human"]) != player.human:
+		var expected_profile := started.config.ai_profile_name(player.index)
+		if int(logged["index"]) != player.index or str(logged["name"]) != expected_name or str(logged["color"]) != player.color or bool(logged["human"]) != player.human or str(logged["profile"]) != expected_profile:
 			players_ok = false
-	_ok(players_ok, "player index, name, color, and human flag match the game")
+	_ok(players_ok, "player index, name, color, human flag, and profile match the game")
 	var again := GameSetup.start_with_seed(started_cfg, 12345)
 	_ok(again != null and again.log.absolute_path != started.log.absolute_path, "a second New Game opens a new file")
 	_ok(_jsonl_files(start_dir).size() == 2, "both games have a file")
@@ -4068,8 +4091,17 @@ func _test_soak_invariants() -> void:
 	_ok(SoakInvariants.check(game).is_empty(), "restoring the tile and the pool clears the invariants")
 
 
+func _personality_paths() -> Array:
+	var paths: Array = ["ai.rival_profiles"]
+	for profile_name in GameConfig.AI_PROFILE_IDS:
+		for field in GameConfig.AI_PROFILE_FIELDS:
+			paths.append("ai.profiles.%s.%s" % [profile_name, field])
+	return paths
+
+
 func _test_rival_ai() -> void:
 	print("[rival ai]")
+	_ai_personalities()
 	_ai_determinism()
 	_ai_opening_and_orders()
 	_ai_combat()
@@ -4081,6 +4113,41 @@ func _ai_cfg() -> GameConfig:
 	var cfg: GameConfig = GameConfig.load_file()
 	cfg.log_enabled = false
 	return cfg
+
+
+func _with_profile(profile_name: String) -> GameConfig:
+	var cfg := _ai_cfg()
+	cfg.ai_rival_profiles = PackedStringArray([profile_name, profile_name])
+	return cfg
+
+
+func _ai_personalities() -> void:
+	var balanced := _with_profile("balanced")
+	var aggressive := _with_profile("aggressive")
+	var settler := _with_profile("settler")
+	var mage := _with_profile("mage")
+	for key in GameConfig.AI_PROFILE_FIELDS:
+		_ok(balanced.ai_effective(1, key) == balanced._ai_base(key), "balanced %s matches the base table" % key)
+	_ok(aggressive.ai_effective(1, "weight_capture") > settler.ai_effective(1, "weight_capture"), "aggressive capture weight is higher than settler")
+	_ok(aggressive.ai_effective(1, "military_target") > settler.ai_effective(1, "military_target"), "aggressive military target is higher than settler")
+	_ok(settler.ai_effective(1, "weight_found") > aggressive.ai_effective(1, "weight_found"), "settler found weight is higher than aggressive")
+	_ok(settler.ai_effective(1, "weight_explore") > aggressive.ai_effective(1, "weight_explore"), "settler explore weight is higher than aggressive")
+	_ok(mage.ai_effective(1, "weight_improve") > balanced.ai_effective(1, "weight_improve"), "mage improve weight is higher than the base")
+	_ok(mage.ai_effective(1, "weight_worsen") > settler.ai_effective(1, "weight_worsen"), "mage worsen weight is higher than settler")
+	_ok(aggressive.ai_effective(0, "weight_capture") == aggressive.ai_weight_capture, "the human keeps the base capture weight")
+	_ok(aggressive.ai_weight_capture == 220 and aggressive.ai_effective(1, "weight_capture") == 440, "the base capture weight stays 220 and aggressive reads 440")
+	_ok(settler.ai_effective(1, "military_target") == 2 and aggressive.ai_effective(1, "military_target") == 6, "military targets round to 2 and 6")
+	var mage_a := _profile_fingerprint(12345, "mage")
+	var mage_b := _profile_fingerprint(12345, "mage")
+	_ok(mage_a == mage_b and not mage_a.is_empty(), "the same seed and mage profile play the same rounds")
+
+
+func _profile_fingerprint(seed_value: int, profile_name: String) -> String:
+	var game := GameSetup.start_with_seed(_with_profile(profile_name), seed_value)
+	if game == null:
+		return ""
+	_ai_rounds(game, 3)
+	return _ai_fingerprint(game)
 
 
 func _ai_fingerprint(game: GameSetup) -> String:
@@ -4120,7 +4187,7 @@ func _ai_determinism() -> void:
 		return
 	_ai_rounds(first, 4)
 	_ai_rounds(second, 4)
-	_ok(_ai_fingerprint(first) == _ai_fingerprint(second), "the same seed plays the same four rounds")
+	_ok(_ai_fingerprint(first) == _ai_fingerprint(second), "the same seed and profiles play the same four rounds")
 	_ok(SoakInvariants.check(first).is_empty(), "the auto-played game still matches the soak invariants")
 
 
@@ -4173,6 +4240,8 @@ func _ai_opening_and_orders() -> void:
 	RivalAI.play(produced, 1)
 	_ok(camp != null and camp.queue.size() == 1 and camp.queue[0].item_id == "warrior", "an empty city queues a warrior")
 	var growing := _blank_setup("plains")
+	# Pins the shared military target of 3. The shipped aggressive profile would still be training.
+	growing.config.ai_rival_profiles = PackedStringArray(["balanced", "balanced"])
 	var town := growing.found_city(growing.spawn_unit(1, "settler", Vector2i(8, 8)))
 	town.population = 2
 	for index in 3:

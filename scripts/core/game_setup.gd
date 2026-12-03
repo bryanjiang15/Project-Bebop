@@ -114,6 +114,7 @@ func open_log() -> void:
 			"name": MatchResult.player_name(player.index, human_index),
 			"color": player.color,
 			"human": player.human,
+			"profile": config.ai_profile_name(player.index),
 		})
 	var width := 0
 	var height := 0
@@ -1287,7 +1288,13 @@ func score(player: int) -> int:
 
 
 func score_line(player: int) -> String:
-	return "%s %d" % [MatchResult.player_name(player, human_index), score(player)]
+	var name := MatchResult.player_name(player, human_index)
+	var profile := ""
+	if config != null:
+		profile = config.ai_profile_name(player)
+	if profile.is_empty():
+		return "%s %d" % [name, score(player)]
+	return "%s (%s) %d" % [name, profile, score(player)]
 
 
 func _standings() -> Array:

@@ -91,6 +91,14 @@ Also: volcanic damage uses the brief's flat value, not the design doc's chance-b
     - D5. Seeds `1327562250` and `71165890`, plus seeds 1 through 200, keep every player's settler and warrior on passable non-volcanic ground, on the first map.
     - D6. Smoke and the stability soak no longer paint plains under settlers. Tests that set a tile volcanic after spawn still prove the hazard and the elimination.
 
+24. AI personality weights (ticket 34). The ticket and section 9 of the 4X reference are suggestions, not signed-off numbers. These are build assumptions. If Bryan contradicts one, stop.
+    - D1. Named multipliers, not a second copy of the weight table. The existing `ai` weights stay the shared base. A profile multiplies only `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`.
+    - D2. `ai.profiles` is an object of profiles, and every profile requires those six multipliers. `ai.rival_profiles` is one name per non-human player, in player-index order. The loader fails on a missing key, a missing name, or the wrong length. `GameConfig.ai_effective` is `roundi(base * multiplier)` for a score weight and `maxi(1, roundi(base * multiplier))` for `military_target`. No silent 1.0.
+    - D3. Shipped names are `balanced`, `aggressive`, `settler`, and `mage`. The multipliers are 0.5 / 1 / 2 so a test can tell them apart. They are not a balance pass. `balanced` is 1 on every key. `aggressive` is found 0.5, capture 2, improve 1, worsen 2, explore 0.5, military 2. `settler` is found 2, capture 0.5, improve 1, worsen 0.5, explore 2, military 0.5. `mage` is found 1, capture 1, improve 2, worsen 2, explore 1, military 1. With base `military_target` 3, that rounds to 3 / 6 / 2 / 3.
+    - D4. Player 1 (Rival 2) is `aggressive`. Player 2 (Rival 3) is `settler`. `mage` and `balanced` are in the file and are not the default pairing.
+    - D5. The game log `start` player object includes `profile` (empty for the human). The score label is `Rival N (profile) score`. No new panel, and the profile does not change mid-match.
+    - D6. The same seed and profiles produce the same actions. No `randf`. The one-ply tie-break is unchanged. `weight_explore` is profiled by the helper. The scorer still does not multiply a move by it, which is how ticket 16 left that key.
+
 Decided by Bryan: engine Godot (use 4.7 stable), art is isometric 2D (2D art that reads as 3D), Civ 6-style hex map. Bryan is on macOS and plays a downloadable macOS build each milestone.
 
 Greybox art v0.2 lives in `assets/art/` (source note in that folder's `README.md`). The TileSet face is 128×108 with texture origin `(0, -4)`. The art is already isometric, so the project does not apply a second squash.

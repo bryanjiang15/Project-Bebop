@@ -90,6 +90,22 @@ func _run() -> void:
 	for event in events:
 		if str(event.get("event", "")) == "cast" and int(event.get("player", -1)) == 0:
 			human_casts += 1
+	var start_event := {}
+	for event in events:
+		if str(event.get("event", "")) == "start":
+			start_event = event
+			break
+	var logged_players: Array = start_event.get("players", [])
+	var expected_profiles: PackedStringArray = ["", "aggressive", "settler"]
+	var profiles_ok := logged_players.size() == expected_profiles.size()
+	if profiles_ok:
+		for i in expected_profiles.size():
+			if str((logged_players[i] as Dictionary).get("profile", "missing")) != expected_profiles[i]:
+				profiles_ok = false
+	if not profiles_ok:
+		print("FAIL start profiles ", logged_players)
+		quit(1)
+		return
 	if _SceneDriver.count_kind(events, "start") != 1 or human_casts != 2 or _SceneDriver.count_kind(events, "cast") < 2 or _SceneDriver.count_kind(events, "end") != 1:
 		print("FAIL events ", events.size(), " human casts ", human_casts)
 		quit(1)

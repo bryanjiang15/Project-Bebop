@@ -30,10 +30,10 @@ Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, or `end`
 `start`:
 
 ```json
-{"event":"start","timestamp":"2026-10-31T16:03:45","seed":12345,"map":{"width":28,"height":18},"turn_limit":50,"players":[{"index":0,"name":"You","color":"#3D7EDB","human":true},{"index":1,"name":"Rival 2","color":"#D94A3D","human":false},{"index":2,"name":"Rival 3","color":"#E2A23A","human":false}],"score":{"per_tile":1,"per_city":10,"per_population":3}}
+{"event":"start","timestamp":"2026-10-31T16:03:45","seed":12345,"map":{"width":28,"height":18},"turn_limit":50,"players":[{"index":0,"name":"You","color":"#3D7EDB","human":true,"profile":""},{"index":1,"name":"Rival 2","color":"#D94A3D","human":false,"profile":"aggressive"},{"index":2,"name":"Rival 3","color":"#E2A23A","human":false,"profile":"settler"}],"score":{"per_tile":1,"per_city":10,"per_population":3}}
 ```
 
-`timestamp` is local ISO-8601. `score` is the config weights, not a player's points. `players` is in index order.
+`timestamp` is local ISO-8601. `score` is the config weights, not a player's points. `players` is in index order. `profile` is that rival's `ai.rival_profiles` name. The human's profile is an empty string.
 
 `cast` (one per successful cast, any player; rejected casts are omitted):
 

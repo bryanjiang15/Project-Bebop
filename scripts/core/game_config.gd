@@ -27,6 +27,10 @@ const ABILITY_EFFECTS: PackedStringArray = ["damage", "status", "move", "terrafo
 const ABILITY_TARGETS: PackedStringArray = ["enemy", "tile", "self"]
 const ABILITY_AREAS: PackedStringArray = ["single", "radius"]
 const DAMAGE_ABILITY_IDS: PackedStringArray = ["strike", "shoot", "shield_bash", "volley"]
+## Named multipliers on the shared ai table. Shipped names are the examples
+## from the reference plus balanced, the 1.0 identity.
+const AI_PROFILE_IDS: PackedStringArray = ["balanced", "aggressive", "settler", "mage"]
+const AI_PROFILE_FIELDS: PackedStringArray = ["weight_found", "weight_capture", "weight_improve", "weight_worsen", "weight_explore", "military_target"]
 
 var turn_limit: int
 var player_count: int
@@ -162,6 +166,10 @@ var ai_worsen_lands: PackedStringArray = PackedStringArray()
 var ai_min_spell_score: int
 var ai_found_radius: int
 var ai_max_unit_steps: int
+## profile name -> field -> multiplier. The human has no entry.
+var ai_profiles: Dictionary = {}
+## One name per non-human player, in player-index order.
+var ai_rival_profiles: PackedStringArray = PackedStringArray()
 
 ## Tests point load_file() at a copy of the config. Empty uses PATH.
 static var path_override: String = ""
@@ -303,6 +311,12 @@ static func from_dict(data: Dictionary):
 	if not missing.is_empty():
 		for path in missing:
 			_fail("game_config.json missing key: %s" % path)
+		_abort()
+		return null
+	var problems := profile_errors(data)
+	for problem in problems:
+		_fail(problem)
+	if not problems.is_empty():
 		_abort()
 		return null
 	var cfg = (load("res://scripts/core/game_config.gd") as GDScript).new()
@@ -475,9 +489,13 @@ static func required_paths() -> PackedStringArray:
 		"ai.improve_lands",
 		"ai.worsen_lands",
 		"ai.min_spell_score",
+		"ai.rival_profiles",
 		"log.enabled",
 		"log.directory",
 	]))
+	for profile_id in AI_PROFILE_IDS:
+		for field in AI_PROFILE_FIELDS:
+			paths.append("ai.profiles.%s.%s" % [profile_id, field])
 	return paths
 
 
@@ -557,6 +575,127 @@ func ability(id: String) -> AbilityStats:
 
 func unit(id: String) -> UnitStats:
 	return units[id]
+
+
+## Empty for the human and for an index that is not a rival slot.
+func ai_profile_name(player_index: int) -> String:
+	var slot := _rival_profile_slot(player_index)
+	if slot < 0 or slot >= ai_rival_profiles.size():
+		return ""
+	return ai_rival_profiles[slot]
+
+
+## Base ai weight times that rival's profile multiplier.
+## Score weights use roundi. military_target stays at least 1.
+## A key the profile does not list, and the human, keep the base value.
+func ai_effective(player_index: int, key: String) -> int:
+	var base := _ai_base(key)
+	var multiplier := 1.0
+	var profile_name := ai_profile_name(player_index)
+	if not profile_name.is_empty() and ai_profiles.has(profile_name):
+		var weights: Dictionary = ai_profiles[profile_name]
+		if weights.has(key):
+			multiplier = float(weights[key])
+	var scaled := float(base) * multiplier
+	if key == "military_target":
+		return maxi(1, roundi(scaled))
+	return roundi(scaled)
+
+
+func _rival_profile_slot(player_index: int) -> int:
+	if player_index < 0 or player_index >= player_count or player_index == human_index:
+		return -1
+	var slot := 0
+	for index in player_index:
+		if index != human_index:
+			slot += 1
+	return slot
+
+
+func _ai_base(key: String) -> int:
+	match key:
+		"weight_found":
+			return ai_weight_found
+		"weight_capture":
+			return ai_weight_capture
+		"weight_improve":
+			return ai_weight_improve
+		"weight_worsen":
+			return ai_weight_worsen
+		"weight_explore":
+			return ai_weight_explore
+		"military_target":
+			return ai_military_target
+		_:
+			return 0
+
+
+func _profile_dict() -> Dictionary:
+	var out := {}
+	for profile_id in AI_PROFILE_IDS:
+		if ai_profiles.has(profile_id):
+			out[profile_id] = _one_profile(ai_profiles[profile_id])
+	for key in ai_profiles.keys():
+		var profile_id := str(key)
+		if out.has(profile_id):
+			continue
+		out[profile_id] = _one_profile(ai_profiles[key])
+	return out
+
+
+func _one_profile(weights: Dictionary) -> Dictionary:
+	var out := {}
+	for field in AI_PROFILE_FIELDS:
+		out[field] = weights[field]
+	return out
+
+
+## Length, unknown names, and a profile that omits a multiplier.
+## Missing shipped keys are reported by missing_paths first.
+static func profile_errors(data: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if not data.has("ai") or not (data["ai"] is Dictionary):
+		return errors
+	var ai: Dictionary = data["ai"]
+	if not ai.has("profiles") or not (ai["profiles"] is Dictionary):
+		return errors
+	if not ai.has("rival_profiles"):
+		return errors
+	var profiles: Dictionary = ai["profiles"]
+	for profile_name in profiles.keys():
+		var body: Variant = profiles[profile_name]
+		if not (body is Dictionary):
+			errors.append("game_config.json ai.profiles.%s is not an object" % str(profile_name))
+			continue
+		var row: Dictionary = body
+		for field in AI_PROFILE_FIELDS:
+			if not row.has(field):
+				errors.append("game_config.json missing key: ai.profiles.%s.%s" % [str(profile_name), field])
+	if not (ai["rival_profiles"] is Array):
+		errors.append("game_config.json ai.rival_profiles must list one profile per non-human player")
+		return errors
+	var names: Array = ai["rival_profiles"]
+	var expected := -1
+	if data.has("players") and data["players"] is Dictionary:
+		var players: Dictionary = data["players"]
+		var count := _whole_number(players.get("count", null))
+		var human := _whole_number(players.get("human", null))
+		if count >= 0 and human >= 0:
+			expected = count - human
+	if expected >= 0 and names.size() != expected:
+		errors.append("game_config.json ai.rival_profiles must list one profile per non-human player")
+	for item in names:
+		if not (item is String) or str(item).is_empty() or not profiles.has(item):
+			errors.append("game_config.json ai.rival_profiles names an unknown profile: %s" % str(item))
+	return errors
+
+
+static func _whole_number(value: Variant) -> int:
+	if value is int:
+		return value
+	if value is float and is_equal_approx(float(value), round(float(value))):
+		return int(round(float(value)))
+	return -1
 
 
 ## Loud problems that are not a missing shipped key: unknown effect, target, or
@@ -849,6 +988,8 @@ func to_dict() -> Dictionary:
 			"improve_lands": _plain_strings(ai_improve_lands),
 			"worsen_lands": _plain_strings(ai_worsen_lands),
 			"min_spell_score": ai_min_spell_score,
+			"profiles": _profile_dict(),
+			"rival_profiles": _plain_strings(ai_rival_profiles),
 		},
 		"log": {
 			"enabled": log_enabled,
@@ -1067,6 +1208,15 @@ func _read(data: Dictionary) -> void:
 	ai_improve_lands = _strings(data, "ai.improve_lands")
 	ai_worsen_lands = _strings(data, "ai.worsen_lands")
 	ai_min_spell_score = _int(data, "ai.min_spell_score")
+	ai_profiles = {}
+	var profile_table: Dictionary = data["ai"]["profiles"]
+	for key in profile_table.keys():
+		var profile_name := str(key)
+		var weights := {}
+		for field in AI_PROFILE_FIELDS:
+			weights[field] = _float(data, "ai.profiles.%s.%s" % [profile_name, field])
+		ai_profiles[profile_name] = weights
+	ai_rival_profiles = _strings(data, "ai.rival_profiles")
 	log_enabled = _bool(data, "log.enabled")
 	log_directory = _string(data, "log.directory")
 

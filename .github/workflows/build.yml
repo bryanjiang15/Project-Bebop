@@ -148,6 +148,19 @@ jobs:
             exit 1
           fi
 
+      - name: Run personality comparison
+        run: |
+          set -o pipefail
+          godot --headless --path . --script res://tests/personality_compare.gd 2>&1 | tee test_personality.log
+          if grep -E "SCRIPT ERROR|^ERROR:" test_personality.log; then
+            echo "Personality comparison produced errors"
+            exit 1
+          fi
+          if ! grep -q "PERSONALITY OK" test_personality.log; then
+            echo "Personality comparison did not finish"
+            exit 1
+          fi
+
       - name: Run AI end turn
         run: |
           set -o pipefail
