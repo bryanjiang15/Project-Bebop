@@ -27,6 +27,19 @@ class UnitState extends RefCounted:
 	## "" , "skip", or "fortify". Skip lasts one turn. Fortify stays until a move.
 	var order: String = ""
 
+
+## One strategic goal for this player. RivalAI fills it. Empty type means none yet.
+class GoalState extends RefCounted:
+	var goal_type: String = ""
+	var target: Vector2i = Vector2i(-999999, -999999)
+	## Unit id for Hunt Army, city id for Attack City and Defend, otherwise -1.
+	var target_id: int = -1
+	## Turns this goal has already been current. A new pick starts at 0.
+	var turns_held: int = 0
+	## Set when this player founds a city while Expand is the current goal.
+	var founded: bool = false
+
+
 var index: int = 0
 var human: bool = false
 var color: String = ""
@@ -41,3 +54,5 @@ var casts_this_turn: int = 0
 ## Spell id to turns remaining. Missing or 0 means the spell is ready.
 ## End Turn subtracts 1. A value of 2 cast this turn is ready again after two ticks.
 var spell_cooldowns: Dictionary = {}
+## Lasting strategic goal. Not the per-unit tactical target inside RivalAI._goal.
+var goal: GoalState = GoalState.new()

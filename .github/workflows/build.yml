@@ -161,6 +161,19 @@ jobs:
             exit 1
           fi
 
+      - name: Run goal comparison
+        run: |
+          set -o pipefail
+          godot --headless --path . --script res://tests/goal_compare.gd 2>&1 | tee test_goal.log
+          if grep -E "SCRIPT ERROR|^ERROR:" test_goal.log; then
+            echo "Goal comparison produced errors"
+            exit 1
+          fi
+          if ! grep -q "GOAL OK" test_goal.log; then
+            echo "Goal comparison did not finish"
+            exit 1
+          fi
+
       - name: Run AI end turn
         run: |
           set -o pipefail

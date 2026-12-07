@@ -21,9 +21,9 @@ Seeds, in order, and the ending the run must produce:
 | 12011 | score | Eliminated |
 | 12023 | score | Eliminated |
 | 12059 | conquest | Conquest |
-| 12073 | score | Turn 50 score |
+| 12073 | score | Eliminated |
 
-On a score seed the human founds, queues units and buildings, casts (including Carve River through a building, and a spell on the rival city), moves and sometimes attacks, and orders Skip or Fortify. Rivals explore toward the middle of the map, so on seeds 12011 and 12023 they reach the scripted human and eliminate that player. Seeds 12345 and 12073 still play to the turn limit. One unit is left idle on odd turns so End Turn warns and the second press confirms. The menu is opened first: Enter must not end the turn, and the End Turn button must still end it. Spell targeting and building placement are left armed on some turns so those modes cannot block End Turn.
+On a score seed the human founds, queues units and buildings, casts (including Carve River through a building, and a spell on the rival city), moves and sometimes attacks, and orders Skip or Fortify. Rivals explore toward the middle of the map, so on seeds 12011 and 12023 they reach the scripted human and eliminate that player. Seed 12345 still plays to the turn limit. Seed 12073 used to as well. With a lasting Attack City goal, the aggressive rival takes that human's city and the human is eliminated on turn 25. The soak still requires one turn-limit game, one conquest, and one elimination. One unit is left idle on odd turns so End Turn warns and the second press confirms. The menu is opened first: Enter must not end the turn, and the End Turn button must still end it. Spell targeting and building placement are left armed on some turns so those modes cannot block End Turn.
 
 The conquest seed founds the human city, then the warrior captures both rival settlers before either rival acts. That is a conquest on turn 2. The warrior's AP is refilled between those two captures, and only there. Score seeds leave `ai.enabled` true, so rivals found, produce, move, and cast while the scripted human plays.
 

@@ -164,6 +164,14 @@ var ai_weight_volcanic: int
 var ai_improve_lands: PackedStringArray = PackedStringArray()
 var ai_worsen_lands: PackedStringArray = PackedStringArray()
 var ai_min_spell_score: int
+var ai_goal_min_turns: int
+var ai_goal_step_bonus: int
+var ai_goal_defend_threat_radius: int
+var ai_goal_score_expand: int
+var ai_goal_score_attack_city: int
+var ai_goal_score_hunt_army: int
+var ai_goal_score_defend: int
+var ai_goal_score_explore: int
 var ai_found_radius: int
 var ai_max_unit_steps: int
 ## profile name -> field -> multiplier. The human has no entry.
@@ -489,6 +497,14 @@ static func required_paths() -> PackedStringArray:
 		"ai.improve_lands",
 		"ai.worsen_lands",
 		"ai.min_spell_score",
+		"ai.goal_min_turns",
+		"ai.goal_step_bonus",
+		"ai.goal_defend_threat_radius",
+		"ai.goal_score_expand",
+		"ai.goal_score_attack_city",
+		"ai.goal_score_hunt_army",
+		"ai.goal_score_defend",
+		"ai.goal_score_explore",
 		"ai.rival_profiles",
 		"log.enabled",
 		"log.directory",
@@ -988,6 +1004,14 @@ func to_dict() -> Dictionary:
 			"improve_lands": _plain_strings(ai_improve_lands),
 			"worsen_lands": _plain_strings(ai_worsen_lands),
 			"min_spell_score": ai_min_spell_score,
+			"goal_min_turns": ai_goal_min_turns,
+			"goal_step_bonus": ai_goal_step_bonus,
+			"goal_defend_threat_radius": ai_goal_defend_threat_radius,
+			"goal_score_expand": ai_goal_score_expand,
+			"goal_score_attack_city": ai_goal_score_attack_city,
+			"goal_score_hunt_army": ai_goal_score_hunt_army,
+			"goal_score_defend": ai_goal_score_defend,
+			"goal_score_explore": ai_goal_score_explore,
 			"profiles": _profile_dict(),
 			"rival_profiles": _plain_strings(ai_rival_profiles),
 		},
@@ -1208,6 +1232,14 @@ func _read(data: Dictionary) -> void:
 	ai_improve_lands = _strings(data, "ai.improve_lands")
 	ai_worsen_lands = _strings(data, "ai.worsen_lands")
 	ai_min_spell_score = _int(data, "ai.min_spell_score")
+	ai_goal_min_turns = _int(data, "ai.goal_min_turns")
+	ai_goal_step_bonus = _int(data, "ai.goal_step_bonus")
+	ai_goal_defend_threat_radius = _int(data, "ai.goal_defend_threat_radius")
+	ai_goal_score_expand = _int(data, "ai.goal_score_expand")
+	ai_goal_score_attack_city = _int(data, "ai.goal_score_attack_city")
+	ai_goal_score_hunt_army = _int(data, "ai.goal_score_hunt_army")
+	ai_goal_score_defend = _int(data, "ai.goal_score_defend")
+	ai_goal_score_explore = _int(data, "ai.goal_score_explore")
 	ai_profiles = {}
 	var profile_table: Dictionary = data["ai"]["profiles"]
 	for key in profile_table.keys():

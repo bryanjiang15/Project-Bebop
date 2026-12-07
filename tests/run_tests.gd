@@ -202,6 +202,14 @@ func _test_config() -> void:
 		"ai.improve_lands",
 		"ai.worsen_lands",
 		"ai.min_spell_score",
+		"ai.goal_min_turns",
+		"ai.goal_step_bonus",
+		"ai.goal_defend_threat_radius",
+		"ai.goal_score_expand",
+		"ai.goal_score_attack_city",
+		"ai.goal_score_hunt_army",
+		"ai.goal_score_defend",
+		"ai.goal_score_explore",
 	]
 	for path in ai_keys:
 		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
@@ -367,6 +375,8 @@ func _test_config_inventory() -> void:
 			var key := str(path)
 			_ok(required.has(key) and present.has(key), "%s -> %s" % [label, key])
 	_ok(cfg.ai_max_unit_steps == 8 and cfg.ai_found_radius == 5 and cfg.ai_explore_radius == 4, "step cap, found radius, and explore radius stay distinct")
+	_ok(cfg.ai_goal_min_turns == 3 and cfg.ai_goal_step_bonus == 12 and cfg.ai_goal_defend_threat_radius == 3, "goal duration, step bonus, and defend radius")
+	_ok(cfg.ai_goal_score_expand == 45 and cfg.ai_goal_score_attack_city == 40 and cfg.ai_goal_score_hunt_army == 35 and cfg.ai_goal_score_defend == 80 and cfg.ai_goal_score_explore == 15, "goal base scores")
 	_ok(_string_list(cfg.ai_improve_lands) == "forest,hills,plains", "improve lands are forest, hills, plains")
 	_ok(_string_list(cfg.ai_worsen_lands) == "water,volcanic", "worsen lands are water and volcanic")
 	_ok(cfg.land("volcanic").hazard_damage == 10 and cfg.volcanic_damage == 10, "both volcanic damage fields stay, at the shipped 10")
@@ -428,7 +438,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: ties and borders": ["ties.order", "borders.can_claim_water", "borders.can_claim_owned_tiles"],
 		"Agreed: orders": ["units.skip_enabled", "units.fortify_enabled", "units.fortify_defense_bonus", "units.end_turn_warns_if_unordered"],
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
-		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score"],
+		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore"],
 		"AI personalities": _personality_paths(),
 	}
 
@@ -467,6 +477,9 @@ func _ai_limits_come_from_config() -> void:
 	var paced := _blank_setup("plains")
 	paced.config.ai_obeys_fog = false
 	paced.config.ai_max_unit_steps = 1
+	# The step bonus pays every hex a move gains, so a full walk can outscore Sprint.
+	# This fixture keeps the bonus off and still proves the one-action cap.
+	paced.config.ai_goal_step_bonus = 0
 	var runner := paced.spawn_unit(1, "scout", Vector2i(4, 8))
 	var quarry := paced.spawn_unit(0, "warrior", _step(Vector2i(4, 8), Hex.EAST, 6))
 	var start := runner.cell
@@ -4107,6 +4120,7 @@ func _test_rival_ai() -> void:
 	_ai_combat()
 	_ai_spells_and_fog()
 	_ai_hazards_and_finish()
+	_ai_goals()
 
 
 func _ai_cfg() -> GameConfig:
@@ -4153,7 +4167,11 @@ func _profile_fingerprint(seed_value: int, profile_name: String) -> String:
 func _ai_fingerprint(game: GameSetup) -> String:
 	var parts: PackedStringArray = []
 	for player in game.players:
-		parts.append("p %d score %d cities %d mana %d" % [player.index, game.score(player.index), game.city_count(player.index), player.mana])
+		var goal := player.goal
+		var goal_type := "" if goal == null else goal.goal_type
+		var goal_target := RivalAI.NO_CELL if goal == null else goal.target
+		var goal_held := 0 if goal == null else goal.turns_held
+		parts.append("p %d score %d cities %d mana %d goal %s %s held %d" % [player.index, game.score(player.index), game.city_count(player.index), player.mana, goal_type, goal_target, goal_held])
 		var units: Array[PlayerState.UnitState] = player.units.duplicate()
 		units.sort_custom(func(a: PlayerState.UnitState, b: PlayerState.UnitState) -> bool: return a.id < b.id)
 		for unit in units:
@@ -4312,6 +4330,8 @@ func _ai_combat() -> void:
 	_ok(town.hp < town_hp and archer.used_ability, "volley may hit an enemy city")
 	var sprint := _blank_setup("plains")
 	sprint.config.ai_obeys_fog = false
+	# Same as the step cap: bonus off so Sprint still beats a full walk toward the quarry.
+	sprint.config.ai_goal_step_bonus = 0
 	var runner := sprint.spawn_unit(1, "scout", Vector2i(4, 8))
 	var quarry := sprint.spawn_unit(0, "warrior", _step(Vector2i(4, 8), Hex.EAST, 6))
 	var start_dist := Hex.distance(Hex.offset_to_axial(runner.cell), Hex.offset_to_axial(quarry.cell))
@@ -4464,4 +4484,235 @@ func _ai_hazards_and_finish() -> void:
 	var parked_cell := parked.cell
 	frozen.play_rivals()
 	_ok(parked.cell == parked_cell and frozen.city_count(1) == 0 and frozen.result == null, "ai.enabled false leaves rivals idle")
+
+
+func _ai_goals() -> void:
+	print("[ai goals]")
+	var aggressive := _blank_setup("plains", _with_profile("aggressive"))
+	_ok(RivalAI._goal_points(aggressive, 1, RivalAI.GOAL_EXPAND) == 23, "aggressive Expand goal score rounds 45 * 0.5 to 23")
+	_ok(RivalAI._goal_points(aggressive, 1, RivalAI.GOAL_ATTACK_CITY) == 80, "aggressive Attack City goal score is 80")
+	_ok(RivalAI._goal_points(aggressive, 1, RivalAI.GOAL_HUNT_ARMY) == 70, "aggressive Hunt Army goal score is 70")
+	_ok(RivalAI._goal_points(aggressive, 1, RivalAI.GOAL_DEFEND) == 80, "Defend goal score stays 80")
+	_ok(RivalAI._goal_points(aggressive, 1, RivalAI.GOAL_EXPLORE) == 8, "aggressive Explore goal score rounds 15 * 0.5 to 8")
+	var settler_cfg := _blank_setup("plains", _with_profile("settler"))
+	_ok(RivalAI._goal_points(settler_cfg, 1, RivalAI.GOAL_EXPAND) == 90, "settler Expand goal score is 90")
+	_ok(RivalAI._goal_points(settler_cfg, 1, RivalAI.GOAL_ATTACK_CITY) == 20, "settler Attack City goal score is 20")
+	_ok(RivalAI._goal_points(settler_cfg, 1, RivalAI.GOAL_HUNT_ARMY) == 18, "settler Hunt Army goal score rounds 35 * 0.5 to 18")
+	_ok(RivalAI._goal_points(settler_cfg, 0, RivalAI.GOAL_EXPAND) == 45, "a soaked human multiplies goal scores by 1")
+	_ok(aggressive.config.ai_settle_threat == 2 and aggressive.config.ai_goal_defend_threat_radius == 3, "defend radius does not reuse settle threat")
+	_goal_personality_choice()
+	_goal_tie_picks_defend()
+	_goal_fog()
+	_goal_duration_and_log()
+	_goal_follow_bonus()
+	_goal_same_state()
+
+
+func _goal_choice_board(profile_name: String) -> GameSetup:
+	var game := _blank_setup("plains", _with_profile(profile_name))
+	var settler := game.spawn_unit(1, "settler", Vector2i(4, 4))
+	settler.ap = 0
+	var enemy_at := Vector2i(20, 12)
+	var town := game.found_city(game.spawn_unit(0, "settler", enemy_at))
+	var watcher := game.spawn_unit(1, "warrior", _step(enemy_at, Hex.WEST, 1))
+	watcher.ap = 0
+	_ok(town != null and game.fog.sight(1, enemy_at) != FogState.Sight.UNREVEALED, "%s fixture can see the enemy city" % profile_name)
+	return game
+
+
+func _goal_personality_choice() -> void:
+	var aggressive := _goal_choice_board("aggressive")
+	RivalAI.play(aggressive, 1)
+	_ok(aggressive.players[1].goal.goal_type == RivalAI.GOAL_ATTACK_CITY, "aggressive picks Attack City over Expand")
+	var settled := _goal_choice_board("settler")
+	RivalAI.play(settled, 1)
+	_ok(settled.players[1].goal.goal_type == RivalAI.GOAL_EXPAND, "settler picks Expand over Attack City")
+	var mage := _goal_choice_board("mage")
+	RivalAI.play(mage, 1)
+	_ok(mage.players[1].goal.goal_type == RivalAI.GOAL_EXPAND, "mage base scores pick Expand over Attack City")
+
+
+func _goal_tie_picks_defend() -> void:
+	var game := _blank_setup("plains", _with_profile("aggressive"))
+	var home := game.found_city(game.spawn_unit(1, "settler", Vector2i(8, 8)))
+	var foe := game.spawn_unit(0, "warrior", _step(home.cell, Hex.EAST, 1))
+	foe.ap = 0
+	var enemy_at := Vector2i(18, 8)
+	var enemy := game.found_city(game.spawn_unit(0, "settler", enemy_at))
+	var watcher := game.spawn_unit(1, "warrior", _step(enemy_at, Hex.WEST, 1))
+	watcher.ap = 0
+	_ok(home != null and enemy != null and RivalAI._defend_target(game, 1) == home.cell, "the threatened city is a Defend candidate")
+	_ok(RivalAI._attack_city_target(game, 1) == enemy_at, "the known enemy city is an Attack City candidate")
+	RivalAI.play(game, 1)
+	_ok(game.players[1].goal.goal_type == RivalAI.GOAL_DEFEND and game.players[1].goal.turns_held == 0, "a score tie with no current goal picks Defend")
+
+
+func _goal_fog() -> void:
+	var hidden := _blank_setup("plains")
+	var settler := hidden.spawn_unit(1, "settler", Vector2i(4, 4))
+	settler.ap = 0
+	var far := Vector2i(20, 12)
+	var secret := hidden.found_city(hidden.spawn_unit(0, "settler", far))
+	_ok(secret != null and hidden.fog.sight(1, far) == FogState.Sight.UNREVEALED, "the enemy city starts unrevealed")
+	_ok(RivalAI._attack_city_target(hidden, 1) == RivalAI.NO_CELL, "an unrevealed city is not an Attack City target")
+	RivalAI.play(hidden, 1)
+	_ok(hidden.players[1].goal.goal_type != RivalAI.GOAL_ATTACK_CITY, "the rival does not pick Attack City on an unseen city")
+	var foggy := _blank_setup("plains")
+	foggy.config.city_vision_beyond_border = 0
+	var home := foggy.found_city(foggy.spawn_unit(1, "settler", Vector2i(10, 10)))
+	var lurker_at := _step(home.cell, Hex.EAST, 2)
+	var lurker := foggy.spawn_unit(0, "warrior", lurker_at)
+	_ok(home != null and lurker != null and not foggy.fog.unit_visible(1, lurker.cell), "a warrior two tiles out is outside city vision")
+	_ok(Hex.distance(Hex.offset_to_axial(home.cell), Hex.offset_to_axial(lurker.cell)) <= foggy.config.ai_goal_defend_threat_radius, "that warrior is inside the defend radius")
+	_ok(RivalAI._hunt_target(foggy, 1).is_empty(), "a unit in fog is not a Hunt Army target")
+	_ok(RivalAI._defend_target(foggy, 1) == RivalAI.NO_CELL, "a unit in fog does not threaten a city")
+	RivalAI.play(foggy, 1)
+	_ok(foggy.players[1].goal.goal_type != RivalAI.GOAL_HUNT_ARMY and foggy.players[1].goal.goal_type != RivalAI.GOAL_DEFEND, "fog keeps Hunt Army and Defend out of the pick")
+
+
+func _goal_duration_and_log() -> void:
+	var game := _blank_setup("plains", _with_profile("aggressive"))
+	var log_dir := _fresh_log_dir("goals")
+	game.seed_used = 35
+	game.config.log_enabled = true
+	game.config.log_directory = log_dir
+	GameLog.directory_override = log_dir
+	game.open_log()
+	var settler := game.spawn_unit(1, "settler", Vector2i(8, 8))
+	settler.ap = 0
+	RivalAI.play(game, 1)
+	_ok(game.players[1].goal.goal_type == RivalAI.GOAL_EXPAND and game.players[1].goal.turns_held == 0, "the first Expand pick starts at 0 turns held")
+	game.config.ai_goal_score_explore = 1000
+	RivalAI.play(game, 1)
+	_ok(game.players[1].goal.goal_type == RivalAI.GOAL_EXPAND and game.players[1].goal.turns_held == 1, "a higher score does not replace the goal on the next play")
+	RivalAI.play(game, 1)
+	_ok(game.players[1].goal.goal_type == RivalAI.GOAL_EXPAND and game.players[1].goal.turns_held == 2, "the goal is still held before the minimum")
+	RivalAI.play(game, 1)
+	_ok(game.players[1].goal.goal_type == RivalAI.GOAL_EXPLORE and game.players[1].goal.turns_held == 0, "after three plays the higher score replaces the goal")
+	var early := _blank_setup("plains", _with_profile("aggressive"))
+	early.seed_used = 36
+	early.config.log_enabled = true
+	early.config.log_directory = log_dir
+	early.open_log()
+	var walker := early.spawn_unit(1, "settler", Vector2i(6, 6))
+	walker.ap = 0
+	RivalAI.play(early, 1)
+	_ok(early.players[1].goal.goal_type == RivalAI.GOAL_EXPAND, "the early-switch fixture starts on Expand")
+	var home := early.found_city(early.spawn_unit(1, "settler", Vector2i(16, 6)))
+	var threat := early.spawn_unit(0, "warrior", _step(home.cell, Hex.EAST, 1))
+	threat.ap = 0
+	RivalAI.play(early, 1)
+	_ok(home != null and early.players[1].goal.goal_type == RivalAI.GOAL_DEFEND and early.players[1].goal.target == home.cell and early.players[1].goal.turns_held == 0, "a threatened city switches to Defend before the minimum")
+	var other := early.found_city(early.spawn_unit(1, "settler", Vector2i(16, 12)))
+	early.players[0].units.erase(threat)
+	var shifted := early.spawn_unit(0, "warrior", _step(other.cell, Hex.WEST, 1))
+	shifted.ap = 0
+	var held := early.players[1].goal.turns_held
+	RivalAI.play(early, 1)
+	_ok(other != null and early.players[1].goal.goal_type == RivalAI.GOAL_DEFEND and early.players[1].goal.target == other.cell and early.players[1].goal.turns_held == held + 1, "Defend retargets a newly threatened city and keeps its count")
+	var quiet := early.players[1].goal.turns_held
+	early.players[0].units.erase(shifted)
+	early._refresh_fog()
+	RivalAI.play(early, 1)
+	_ok(early.players[1].goal.goal_type != RivalAI.GOAL_DEFEND, "Defend ends when no own city is threatened")
+	_ok(quiet >= 0, "the defend count was recorded before the drop")
+	var stranded := _blank_setup("plains", _with_profile("balanced"))
+	stranded.seed_used = 37
+	stranded.config.log_enabled = true
+	stranded.config.log_directory = log_dir
+	stranded.open_log()
+	var parked := stranded.spawn_unit(1, "settler", Vector2i(9, 9))
+	parked.ap = 0
+	RivalAI.play(stranded, 1)
+	_ok(stranded.players[1].goal.goal_type == RivalAI.GOAL_EXPAND, "balanced also opens on Expand when a site is known")
+	stranded.players[1].units.erase(parked)
+	RivalAI.play(stranded, 1)
+	var reasons: PackedStringArray = []
+	for event in _log_events(stranded.log.absolute_path):
+		if str(event.get("event", "")) != "goal" or int(event.get("player", -1)) != 1:
+			continue
+		reasons.append(str(event.get("reason", "")))
+	_ok(reasons.has(RivalAI.GOAL_DROPPED_UNREACHABLE) and reasons[reasons.size() - 1] == RivalAI.GOAL_PICKED, "an Expand site with no settler is dropped as unreachable, then replaced")
+	var events := _log_events(early.log.absolute_path)
+	var saw_switch := false
+	var saw_picked := false
+	var previous := ""
+	for event in events:
+		if str(event.get("event", "")) != "goal":
+			continue
+		var reason := str(event.get("reason", ""))
+		if reason == RivalAI.GOAL_EARLY_SWITCH:
+			saw_switch = true
+			_ok(str(event.get("goal", "")) == RivalAI.GOAL_EXPAND and str(event.get("profile", "")) == "aggressive", "the early-switch line names the old goal and the profile")
+			_ok(event.has("scores") and event.has("target") and event.has("turns_held"), "a goal line carries scores, target, and turns held")
+		if saw_switch and previous == RivalAI.GOAL_EARLY_SWITCH and reason == RivalAI.GOAL_PICKED:
+			saw_picked = str(event.get("goal", "")) == RivalAI.GOAL_DEFEND and int(event.get("turns_held", -1)) == 0
+		previous = reason
+	GameLog.directory_override = ""
+	_ok(saw_switch and saw_picked, "an early switch logs the old goal, then a picked Defend")
+
+
+func _goal_follow_bonus() -> void:
+	var game := _blank_setup("plains")
+	game.config.ai_obeys_fog = false
+	var warrior := game.spawn_unit(1, "warrior", Vector2i(10, 10))
+	var enemy := game.spawn_unit(0, "warrior", _step(Vector2i(10, 10), Hex.EAST, 4))
+	var origin := Hex.offset_to_axial(warrior.cell)
+	var enemy_axial := Hex.offset_to_axial(enemy.cell)
+	game.players[1].goal.goal_type = RivalAI.GOAL_EXPAND
+	game.players[1].goal.target = _step(warrior.cell, Hex.WEST, 5)
+	var plain: Dictionary = RivalAI._best_action(game, warrior)
+	var plain_gain := Hex.distance(origin, enemy_axial) - Hex.distance(Hex.offset_to_axial(plain["cell"]), enemy_axial)
+	_ok(int(plain["score"]) == game.config.ai_weight_closer * plain_gain and plain_gain > 0, "a warrior during Expand keeps the one-ply closer score")
+	for goal_type in [RivalAI.GOAL_ATTACK_CITY, RivalAI.GOAL_HUNT_ARMY, RivalAI.GOAL_DEFEND, RivalAI.GOAL_EXPLORE]:
+		game.players[1].goal.goal_type = goal_type
+		game.players[1].goal.target = enemy.cell
+		var followed: Dictionary = RivalAI._best_action(game, warrior)
+		var gain := Hex.distance(origin, enemy_axial) - Hex.distance(Hex.offset_to_axial(followed["cell"]), enemy_axial)
+		var expected := game.config.ai_weight_closer * gain + game.config.ai_goal_step_bonus * gain
+		_ok(followed["cell"] == plain["cell"] and int(followed["score"]) == expected, "a combat unit adds the step bonus on %s" % goal_type)
+	var settler_game := _blank_setup("plains")
+	settler_game.config.ai_obeys_fog = false
+	settler_game.config.city_min_distance = 99
+	var anchor := settler_game.found_city(settler_game.spawn_unit(0, "settler", Vector2i(2, 2)))
+	var settler := settler_game.spawn_unit(1, "settler", Vector2i(10, 10))
+	var far := _step(settler.cell, Hex.EAST, 4)
+	settler_game.players[1].goal.goal_type = RivalAI.GOAL_ATTACK_CITY
+	settler_game.players[1].goal.target = far
+	var ignored: Dictionary = RivalAI._best_action(settler_game, settler)
+	_ok(anchor != null and int(ignored["score"]) == 0, "a settler during Attack City gets no step bonus")
+	for goal_type in [RivalAI.GOAL_EXPAND, RivalAI.GOAL_EXPLORE]:
+		settler_game.players[1].goal.goal_type = goal_type
+		settler_game.players[1].goal.target = far
+		var followed_settler: Dictionary = RivalAI._best_action(settler_game, settler)
+		var settler_origin := Hex.offset_to_axial(settler.cell)
+		var gain := Hex.distance(settler_origin, Hex.offset_to_axial(far)) - Hex.distance(Hex.offset_to_axial(followed_settler["cell"]), Hex.offset_to_axial(far))
+		_ok(int(followed_settler["score"]) == settler_game.config.ai_goal_step_bonus * gain and gain > 0, "a settler adds the step bonus on %s" % goal_type)
+	var lethal := _blank_setup("plains")
+	lethal.config.ai_obeys_fog = false
+	lethal.config.ai_goal_step_bonus = 100
+	var camp := Vector2i(8, 8)
+	var only := _step(camp, Hex.EAST, 1)
+	lethal.map.set_land(only, "volcanic")
+	for dir in 6:
+		var neighbor := _step(camp, dir, 1)
+		if neighbor != only:
+			lethal.map.set_land(neighbor, "water")
+	var wounded := lethal.spawn_unit(1, "warrior", camp)
+	wounded.hp = 40
+	wounded.ap = 1
+	var quarry := lethal.spawn_unit(0, "warrior", _step(camp, Hex.EAST, 2))
+	RivalAI.play(lethal, 1)
+	_ok(quarry != null and wounded.cell == camp and wounded.order == GameSetup.ORDER_FORTIFY, "a negative one-ply step stays rejected when the goal bonus is large")
+
+
+func _goal_same_state() -> void:
+	var first := _goal_choice_board("settler")
+	var second := _goal_choice_board("settler")
+	RivalAI.play(first, 1)
+	RivalAI.play(second, 1)
+	_ok(first.players[1].goal.goal_type == second.players[1].goal.goal_type and first.players[1].goal.target == second.players[1].goal.target, "the same state picks the same goal and target")
+	var left: Dictionary = RivalAI._best_action(first, first.players[1].units[0])
+	var right: Dictionary = RivalAI._best_action(second, second.players[1].units[0])
+	_ok(left["kind"] == right["kind"] and left["cell"] == right["cell"] and int(left["score"]) == int(right["score"]), "the same state picks the same action")
 
