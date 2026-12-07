@@ -217,6 +217,12 @@ func _test_config() -> void:
 	var dropped_field: Dictionary = raw.duplicate(true)
 	(((dropped_field["ai"] as Dictionary)["profiles"] as Dictionary)["mage"] as Dictionary).erase("weight_worsen")
 	_ok(GameConfig.missing_paths(dropped_field).has("ai.profiles.mage.weight_worsen"), "a missing profile field is reported")
+	var non_object_profile: Dictionary = raw.duplicate(true)
+	((non_object_profile["ai"] as Dictionary)["profiles"] as Dictionary)["mage"] = 1
+	_ok(_error_has(GameConfig.profile_errors(non_object_profile), "is not an object"), "a non-object profile fails")
+	var bad_profile_list: Dictionary = raw.duplicate(true)
+	(bad_profile_list["ai"] as Dictionary)["rival_profiles"] = "aggressive"
+	_ok(_error_has(GameConfig.profile_errors(bad_profile_list), "one profile per non-human"), "a non-array rival_profiles fails")
 	var short_list: Dictionary = raw.duplicate(true)
 	(short_list["ai"] as Dictionary)["rival_profiles"] = ["aggressive"]
 	_ok(_error_has(GameConfig.profile_errors(short_list), "one profile per non-human"), "a short rival_profiles list fails")
@@ -225,6 +231,10 @@ func _test_config() -> void:
 	_ok(_error_has(GameConfig.profile_errors(unknown_profile), "unknown profile"), "an unknown profile name fails")
 	_ok(cfg.ai_enabled and cfg.ai_military_target == 3 and cfg.ai_explore_radius == 4, "ai defaults")
 	_ok(cfg.ai_profile_name(0).is_empty() and cfg.ai_profile_name(1) == "aggressive" and cfg.ai_profile_name(2) == "settler", "shipped rivals are aggressive then settler")
+	var middle_human: Dictionary = raw.duplicate(true)
+	(middle_human["players"] as Dictionary)["human_index"] = 1
+	var middle_cfg: GameConfig = GameConfig.from_dict(middle_human)
+	_ok(middle_cfg.ai_profile_name(0) == "aggressive" and middle_cfg.ai_profile_name(1).is_empty() and middle_cfg.ai_profile_name(2) == "settler", "rival profile slots skip a nonzero human index")
 	var ability_keys: PackedStringArray = [
 		"abilities.strike.name",
 		"abilities.strike.target",
@@ -4137,9 +4147,24 @@ func _ai_personalities() -> void:
 	_ok(aggressive.ai_effective(0, "weight_capture") == aggressive.ai_weight_capture, "the human keeps the base capture weight")
 	_ok(aggressive.ai_weight_capture == 220 and aggressive.ai_effective(1, "weight_capture") == 440, "the base capture weight stays 220 and aggressive reads 440")
 	_ok(settler.ai_effective(1, "military_target") == 2 and aggressive.ai_effective(1, "military_target") == 6, "military targets round to 2 and 6")
+	_ok(_ai_profile_production_choice("balanced") == "settler" and _ai_profile_production_choice("aggressive") == "archer", "profile military target changes the first queue choice")
 	var mage_a := _profile_fingerprint(12345, "mage")
 	var mage_b := _profile_fingerprint(12345, "mage")
 	_ok(mage_a == mage_b and not mage_a.is_empty(), "the same seed and mage profile play the same rounds")
+
+
+func _ai_profile_production_choice(profile_name: String) -> String:
+	var game := _blank_setup("plains")
+	game.config.ai_rival_profiles = PackedStringArray([profile_name, profile_name])
+	var town := game.found_city(game.spawn_unit(1, "settler", Vector2i(8, 8)))
+	town.population = 2
+	for index in 3:
+		var parked := game.spawn_unit(1, "warrior", Vector2i(3 + index, 3))
+		parked.ap = 0
+	RivalAI.play(game, 1)
+	if town.queue.is_empty():
+		return ""
+	return town.queue[0].item_id
 
 
 func _profile_fingerprint(seed_value: int, profile_name: String) -> String:
