@@ -34,6 +34,18 @@ Ticket 35 adds the strategic-goal numbers. All of them are required. A missing p
 
 `ai.settle_threat` stays 2. Defend does not read it.
 
+Ticket 36 adds the threat-map numbers. All of them are required. `ai.threat_enabled` false skips the map and keeps the ticket 35 scores. The two fill-ins that are not in Bryan's Q1–Q7 answers are D1 and D2 in `docs/agreed_defaults.md`.
+
+| Key | Shipped value | What it is |
+| --- | --- | --- |
+| `ai.threat_enabled` | true | Build the map, apply it, and write the `threat` log line |
+| `ai.threat_danger_pct` | 100 | A tile is lethal when threat is at least this percent of current HP |
+| `ai.threat_move_penalty` | 60 | Subtracted from a lethal step before the negative-score check |
+| `ai.threat_target_hex_penalty` | 2 | Hexes added per Hunt Army supporter or Attack City guard |
+| `ai.focus_wounded_weight` | 40 | Times the target's missing percent, divided by 100, on an attack |
+| `ai.focus_tile_bonus` | 24 | Flat bonus for a step that can strike a wounded visible enemy |
+| `ai.focus_tile_min_missing_pct` | 30 | Missing percent a target needs before that flat bonus applies |
+
 ## Personalities
 
 Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multiplier sets. Every profile requires `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`, each a number. `ai.rival_profiles` is one profile name per non-human player, in player-index order. A missing key, a missing multiplier, an unknown name, or the wrong length fails the load. There is no silent 1.0.

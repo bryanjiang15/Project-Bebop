@@ -5,6 +5,7 @@ extends RefCounted
 ## Personality is GameConfig.ai_effective: six multipliers on the acting rival.
 ## A second layer picks one strategic goal per play. _goal() stays the per-unit
 ## tactical target. Followers add a step bonus on top of the one-ply move score.
+## Before units act, a rival builds a threat map from visible enemy combat units.
 ## The same board, config, and profiles always pick the same actions. Scores are integers.
 ## A negative score is not taken. Ties keep the earlier candidate: ability order,
 ## then axial q, then axial r.
@@ -29,6 +30,14 @@ const _FILL_ORDER: PackedStringArray = ["warrior", "archer", "scout"]
 ## Placement order for an empty queue that is not training a unit. Membership
 ## is CityRules.BUILDING_IDS. A new building id joins the end.
 const _BUILD_ORDER: PackedStringArray = ["granary", "lumber_mill", "mana_well"]
+## The focus-fire check reads attacks while this is on. Play leaves it off.
+static var trace: bool = false
+static var traced: Array = []
+static var _map_on: bool = false
+static var _map_dirty: bool = true
+static var _map_player: int = -1
+static var _map_setup: GameSetup = null
+static var _sources: Array = []
 
 
 static func play(setup: GameSetup, player: int) -> void:
@@ -38,8 +47,12 @@ static func play(setup: GameSetup, player: int) -> void:
 		return
 	if setup.players[player].eliminated:
 		return
+	_open_threat(setup, player)
 	_select_goal(setup, player)
-	_act_units(setup, player)
+	_log_threat(setup, player)
+	if setup.result == null:
+		_act_units(setup, player)
+	_close_threat()
 	if setup.result != null:
 		return
 	_produce(setup, player)
@@ -125,8 +138,9 @@ static func _consider_moves(setup: GameSetup, unit: PlayerState.UnitState, best:
 	var origin_dist := 999999
 	if goal != NO_CELL:
 		origin_dist = Hex.distance(origin, Hex.offset_to_axial(goal))
+	var tiles := setup.reachable_tiles(unit)
 	var cells: Array[Vector2i] = []
-	for key in setup.reachable_tiles(unit).keys():
+	for key in tiles.keys():
 		cells.append(key as Vector2i)
 	_sort_cells(cells)
 	for cell in cells:
@@ -141,9 +155,12 @@ static func _consider_moves(setup: GameSetup, unit: PlayerState.UnitState, best:
 				score = setup.config.ai_weight_closer * gain
 		if setup.map.land_at(cell) == "volcanic":
 			score -= setup.config.ai_weight_volcanic
-		# A negative one-ply score still rejects the step. The bonus cannot rescue it.
+		if _threat_penalizes(setup, unit, cell):
+			score -= setup.config.ai_threat_move_penalty
+		# A negative one-ply score still rejects the step. The bonuses cannot rescue it.
 		if score >= 0:
 			score += _step_bonus(setup, unit, unit.cell, cell)
+			score += _focus_tile_bonus(setup, unit, cell, int(tiles[cell]))
 		_consider(best, score, "move", "", cell)
 
 
@@ -157,11 +174,34 @@ static func _apply(setup: GameSetup, unit: PlayerState.UnitState, action: Dictio
 		var state := setup.players[unit.owner].goal
 		if state != null and state.goal_type == GOAL_EXPAND:
 			state.founded = true
+		_map_dirty = true
 		return true
 	if kind == "move":
-		return setup.move_unit(unit, cell)
+		if not setup.move_unit(unit, cell):
+			return false
+		_map_dirty = true
+		return true
 	if kind == "ability":
-		return setup.use_ability(unit, str(action["ability"]), cell).is_empty()
+		var ability_id := str(action["ability"])
+		var targets: Array[int] = []
+		if trace:
+			var preview := setup.ability_preview(unit, ability_id, cell)
+			if bool(preview.get("ok", false)):
+				for hit in preview["hits"]:
+					var other := setup._unit_at(hit["cell"])
+					if other != null:
+						targets.append(other.id)
+		if not setup.use_ability(unit, ability_id, cell).is_empty():
+			return false
+		_map_dirty = true
+		if trace:
+			traced.append({
+				"turn": setup.turn,
+				"player": unit.owner,
+				"attacker": unit.id,
+				"targets": targets,
+			})
+		return true
 	return false
 
 
@@ -177,6 +217,9 @@ static func _attack_score(setup: GameSetup, preview: Dictionary) -> int:
 			score += damage * setup.config.ai_weight_damage
 			if unit.max_hp <= 0 or damage >= unit.hp:
 				score += setup.config.ai_weight_kill
+			if _map_on and _map_setup == setup and unit.max_hp > 0:
+				var missing := int((unit.max_hp - unit.hp) * 100 / unit.max_hp)
+				score += int(setup.config.ai_focus_wounded_weight * missing / 100)
 		else:
 			var city := setup.city_at_cell(cell)
 			if city != null:
@@ -1028,6 +1071,8 @@ static func _attack_city_target(setup: GameSetup, player: int) -> Vector2i:
 		if not _knows(setup, player, city.cell):
 			continue
 		var dist := _measure_distance(setup, player, city.cell, false)
+		if _threat_live(setup, player):
+			dist += setup.config.ai_threat_target_hex_penalty * _guard_count(setup, city)
 		var better := not found or dist < best_dist or (dist == best_dist and city.hp < best_hp) or (dist == best_dist and city.hp == best_hp and _cell_before(city.cell, best))
 		if better:
 			best = city.cell
@@ -1052,6 +1097,8 @@ static func _hunt_target(setup: GameSetup, player: int) -> Dictionary:
 			if not _sees_unit(setup, player, unit):
 				continue
 			var dist := _measure_distance(setup, player, unit.cell, true)
+			if _threat_live(setup, player):
+				dist += setup.config.ai_threat_target_hex_penalty * _supporter_count(setup, unit)
 			var hp := unit.hp if unit.max_hp > 0 else 0
 			var better := not found or dist < best_dist or (dist == best_dist and hp < best_hp) or (dist == best_dist and hp == best_hp and _cell_before(unit.cell, best_cell))
 			if better:
@@ -1067,17 +1114,30 @@ static func _hunt_target(setup: GameSetup, player: int) -> Dictionary:
 
 static func _defend_target(setup: GameSetup, player: int) -> Vector2i:
 	var best := NO_CELL
-	var best_threat := 999999
+	var best_near := 999999
+	var best_rank := -1
 	var radius: int = setup.config.ai_goal_defend_threat_radius
+	var ranked := _threat_live(setup, player)
 	for city in setup.cities:
 		if city.player != player:
 			continue
-		var threat := _nearest_threat_distance(setup, player, city.cell)
-		if threat > radius:
+		var near := _nearest_threat_distance(setup, player, city.cell)
+		if near > radius:
 			continue
-		if best == NO_CELL or threat < best_threat or (threat == best_threat and _cell_before(city.cell, best)):
+		var rank := 0
+		if ranked:
+			rank = int(_city_pressure(setup, city) * 100 / maxi(city.hp, 1))
+		var better := best == NO_CELL
+		if not better and ranked and rank != best_rank:
+			better = rank > best_rank
+		elif not better and near != best_near:
+			better = near < best_near
+		elif not better:
+			better = _cell_before(city.cell, best)
+		if better:
 			best = city.cell
-			best_threat = threat
+			best_near = near
+			best_rank = rank
 	return best
 
 
@@ -1347,4 +1407,302 @@ static func _emit_goal(setup: GameSetup, player: int, state: PlayerState.GoalSta
 		state.turns_held,
 		reason,
 		_score_map(scored),
+	))
+
+
+## Visible enemy combat units only. The human and a disabled config get no map.
+static func _open_threat(setup: GameSetup, player: int) -> void:
+	_close_threat()
+	if setup == null or setup.config == null or not setup.config.ai_threat_enabled:
+		return
+	if player == setup.human_index:
+		return
+	_map_on = true
+	_map_player = player
+	_map_setup = setup
+	_map_dirty = true
+	_ensure_threat(setup)
+
+
+static func _close_threat() -> void:
+	_map_on = false
+	_map_dirty = true
+	_map_player = -1
+	_map_setup = null
+	_sources = []
+
+
+static func _threat_live(setup: GameSetup, player: int) -> bool:
+	return _map_on and _map_setup == setup and _map_player == player
+
+
+static func _ensure_threat(setup: GameSetup) -> void:
+	if not _map_on or _map_setup != setup or not _map_dirty:
+		return
+	_rebuild_threat(setup)
+	_map_dirty = false
+
+
+static func _rebuild_threat(setup: GameSetup) -> void:
+	var found: Array = []
+	for other in setup.players:
+		if other.index == _map_player or other.eliminated:
+			continue
+		var units: Array = []
+		for unit in other.units:
+			units.append(unit)
+		units.sort_custom(func(a: PlayerState.UnitState, b: PlayerState.UnitState) -> bool: return a.id < b.id)
+		for unit in units:
+			if not setup.config.unit(unit.unit_type).combatant:
+				continue
+			if not _sees_unit(setup, _map_player, unit):
+				continue
+			var source := _threat_source(setup, unit)
+			if not source.is_empty():
+				found.append(source)
+	_sources = found
+
+
+## Best single-target damage ability. Half-damage strikes lose to it, and Sprint is not a reach.
+static func _threat_source(setup: GameSetup, unit: PlayerState.UnitState) -> Dictionary:
+	var best_mult := -1.0
+	var ability_ids: Array[String] = []
+	for ability_id in setup.unit_abilities(unit):
+		var ability := setup.config.ability(ability_id)
+		if ability.effect != "damage" or ability.area != "single":
+			continue
+		if ability.damage_multiplier > best_mult:
+			best_mult = ability.damage_multiplier
+			ability_ids = [ability_id]
+		elif is_equal_approx(ability.damage_multiplier, best_mult):
+			ability_ids.append(ability_id)
+	if ability_ids.is_empty():
+		return {}
+	var full_ap: int = setup.config.unit(unit.unit_type).ap
+	var reached := setup.reachable_at(unit, full_ap)
+	var reach: Array[Vector2i] = []
+	var hits := {}
+	for ability_id in ability_ids:
+		var ability := setup.config.ability(ability_id)
+		var origins: Array[Vector2i] = []
+		if full_ap >= ability.ap_cost:
+			origins.append(unit.cell)
+		for key in reached.keys():
+			var tile := key as Vector2i
+			if int(reached[key]) >= ability.ap_cost:
+				origins.append(tile)
+		for origin in origins:
+			if not reach.has(origin):
+				reach.append(origin)
+			var axial := Hex.offset_to_axial(origin)
+			for hex in Hex.disk(axial, ability.range):
+				if Hex.distance(axial, hex) < 1:
+					continue
+				var cell := Hex.axial_to_offset(hex)
+				if setup.map.in_bounds(cell):
+					hits[cell] = true
+	if reach.is_empty():
+		return {}
+	_sort_cells(reach)
+	return {
+		"unit_id": unit.id,
+		"owner": unit.owner,
+		"type": unit.unit_type,
+		"cell": unit.cell,
+		"hp": unit.hp,
+		"attack": float(setup.config.unit(unit.unit_type).attack) * best_mult,
+		"reach": reach,
+		"hits": hits,
+	}
+
+
+static func _tile_threat(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i, standing: bool) -> int:
+	if unit == null or not _threat_live(setup, unit.owner):
+		return 0
+	_ensure_threat(setup)
+	var defense := 0.0
+	if unit.max_hp > 0:
+		defense = float(setup.config.unit(unit.unit_type).defense)
+	var fortified := standing and unit.fortified and cell == unit.cell
+	var hills := setup.map.land_at(cell) == "hills"
+	var strength := Combat.defender_strength(setup.config, defense, hills, fortified)
+	var total := 0
+	for source in _sources:
+		var covered: Dictionary = source["hits"]
+		if not covered.has(cell):
+			continue
+		total += Combat.damage(setup.config, float(source["attack"]), strength)
+	return total
+
+
+static func _in_danger(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i, standing: bool) -> bool:
+	return _danger_at(setup, unit, _tile_threat(setup, unit, cell, standing))
+
+
+## HP 0 has no percent. A settler is in danger on any tile a source covers.
+static func _danger_at(setup: GameSetup, unit: PlayerState.UnitState, threat: int) -> bool:
+	if unit.hp <= 0:
+		return threat > 0
+	return threat * 100 >= unit.hp * setup.config.ai_threat_danger_pct
+
+
+static func _threat_penalizes(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i) -> bool:
+	if not _threat_live(setup, unit.owner) or not _in_danger(setup, unit, cell, false):
+		return false
+	if setup.capture_destination(unit, cell):
+		return false
+	if _tile_threat(setup, unit, cell, false) <= _tile_threat(setup, unit, unit.cell, true):
+		return false
+	return not _defend_cover(setup, unit, cell)
+
+
+static func _defend_cover(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i) -> bool:
+	var state := setup.players[unit.owner].goal
+	if state == null or state.goal_type != GOAL_DEFEND or state.target == NO_CELL:
+		return false
+	if not _unit_follows(setup, unit, GOAL_DEFEND):
+		return false
+	return Hex.distance(Hex.offset_to_axial(cell), Hex.offset_to_axial(state.target)) <= 1
+
+
+static func _focus_tile_bonus(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i, remain: int) -> int:
+	if not _threat_live(setup, unit.owner) or unit.movement_only:
+		return 0
+	if _in_danger(setup, unit, cell, false):
+		return 0
+	var minimum: int = setup.config.ai_focus_tile_min_missing_pct
+	for ability_id in setup.unit_abilities(unit):
+		var ability := setup.config.ability(ability_id)
+		if ability.effect != "damage":
+			continue
+		if setup.ability_cooldown_left(unit, ability_id) > 0 or remain < ability.ap_cost:
+			continue
+		if _strikes_wounded(setup, unit, ability, cell, minimum):
+			return setup.config.ai_focus_tile_bonus
+	return 0
+
+
+static func _strikes_wounded(setup: GameSetup, unit: PlayerState.UnitState, ability: GameConfig.AbilityStats, cell: Vector2i, minimum: int) -> bool:
+	for other in setup.players:
+		if other.index == unit.owner or other.eliminated:
+			continue
+		for enemy in other.units:
+			if enemy.max_hp <= 0 or not _sees_unit(setup, unit.owner, enemy):
+				continue
+			var missing := int((enemy.max_hp - enemy.hp) * 100 / enemy.max_hp)
+			if missing < minimum:
+				continue
+			if ability.area == "radius":
+				if _radius_can_hit(setup, unit, ability, cell, enemy.cell):
+					return true
+			elif _in_ability_range(cell, enemy.cell, ability.range):
+				return true
+	return false
+
+
+static func _in_ability_range(origin: Vector2i, target: Vector2i, ability_range: int) -> bool:
+	var dist := Hex.distance(Hex.offset_to_axial(origin), Hex.offset_to_axial(target))
+	return dist >= 1 and dist <= ability_range
+
+
+static func _radius_can_hit(setup: GameSetup, unit: PlayerState.UnitState, ability: GameConfig.AbilityStats, origin: Vector2i, enemy_cell: Vector2i) -> bool:
+	var from := Hex.offset_to_axial(origin)
+	for hex in Hex.disk(from, ability.range):
+		if Hex.distance(from, hex) < 1:
+			continue
+		var aim := Hex.axial_to_offset(hex)
+		if not setup.map.in_bounds(aim) or not setup.fog.unit_visible(unit.owner, aim):
+			continue
+		if Hex.distance(hex, Hex.offset_to_axial(enemy_cell)) <= ability.radius:
+			return true
+	return false
+
+
+static func _city_pressure(setup: GameSetup, city: MapCity) -> int:
+	_ensure_threat(setup)
+	var total := 0
+	for source in _sources:
+		var covered: Dictionary = source["hits"]
+		if not covered.has(city.cell):
+			continue
+		total += Combat.damage(setup.config, float(source["attack"]), float(setup.config.city_defense))
+	return total
+
+
+static func _guard_count(setup: GameSetup, city: MapCity) -> int:
+	return _cover_count(setup, city.player, city.cell, -1)
+
+
+static func _supporter_count(setup: GameSetup, unit: PlayerState.UnitState) -> int:
+	return _cover_count(setup, unit.owner, unit.cell, unit.id)
+
+
+static func _cover_count(setup: GameSetup, owner: int, cell: Vector2i, skip_id: int) -> int:
+	_ensure_threat(setup)
+	var count := 0
+	for source in _sources:
+		if int(source["owner"]) != owner or int(source["unit_id"]) == skip_id:
+			continue
+		var covered: Dictionary = source["hits"]
+		if covered.has(cell):
+			count += 1
+	return count
+
+
+static func _log_threat(setup: GameSetup, player: int) -> void:
+	if not _threat_live(setup, player) or setup.log == null:
+		return
+	_ensure_threat(setup)
+	var sources: Array = []
+	for source in _sources:
+		var reach: Array = []
+		for cell in source["reach"]:
+			var tile := cell as Vector2i
+			reach.append({"col": tile.x, "row": tile.y})
+		var at: Vector2i = source["cell"]
+		sources.append({
+			"unit_id": int(source["unit_id"]),
+			"owner": int(source["owner"]),
+			"type": str(source["type"]),
+			"cell": {"col": at.x, "row": at.y},
+			"hp": int(source["hp"]),
+			"reach_tiles": reach,
+		})
+	var cities: Array = []
+	if not sources.is_empty():
+		var own: Array = []
+		for city in setup.cities:
+			if city.player == player:
+				own.append(city)
+		own.sort_custom(func(a: MapCity, b: MapCity) -> bool: return _cell_before(a.cell, b.cell))
+		for city in own:
+			cities.append({
+				"city_id": city.id,
+				"cell": {"col": city.cell.x, "row": city.cell.y},
+				"hp": city.hp,
+				"pressure": _city_pressure(setup, city),
+			})
+	var risks: Array = []
+	var owned: Array = []
+	for unit in setup.players[player].units:
+		owned.append(unit)
+	owned.sort_custom(func(a: PlayerState.UnitState, b: PlayerState.UnitState) -> bool: return a.id < b.id)
+	for unit in owned:
+		var threat := _tile_threat(setup, unit, unit.cell, true)
+		if not _danger_at(setup, unit, threat):
+			continue
+		risks.append({
+			"unit_id": unit.id,
+			"cell": {"col": unit.cell.x, "row": unit.cell.y},
+			"hp": unit.hp,
+			"threat": threat,
+		})
+	setup.log.append(GameLog.threat_event(
+		setup.turn,
+		player,
+		MatchResult.player_name(player, setup.human_index),
+		setup.config.ai_profile_name(player),
+		sources,
+		cities,
+		risks,
 	))
