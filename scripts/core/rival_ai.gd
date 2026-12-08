@@ -3,11 +3,26 @@ extends RefCounted
 
 ## One player's turn. Calls GameSetup only. No search.
 ## Personality is GameConfig.ai_effective: six multipliers on the acting rival.
+## A second layer picks one strategic goal per play. _goal() stays the per-unit
+## tactical target. Followers add a step bonus on top of the one-ply move score.
 ## The same board, config, and profiles always pick the same actions. Scores are integers.
 ## A negative score is not taken. Ties keep the earlier candidate: ability order,
 ## then axial q, then axial r.
 
 const NO_CELL := Vector2i(-999999, -999999)
+const GOAL_EXPAND := "expand"
+const GOAL_ATTACK_CITY := "attack_city"
+const GOAL_HUNT_ARMY := "hunt_army"
+const GOAL_DEFEND := "defend"
+const GOAL_EXPLORE := "explore"
+## Tie-break only. A higher score still wins.
+const GOAL_TIE_ORDER: PackedStringArray = ["defend", "attack_city", "hunt_army", "expand", "explore"]
+const GOAL_PICKED := "picked"
+const GOAL_HELD := "held"
+const GOAL_DROPPED_GONE := "dropped_gone"
+const GOAL_DROPPED_UNREACHABLE := "dropped_unreachable"
+const GOAL_DROPPED_DONE := "dropped_done"
+const GOAL_EARLY_SWITCH := "early_switch_threat"
 ## Fill order for the army. Membership is units.<type>.combatant, so a type
 ## that is not a combatant drops out and a new combatant joins the end.
 const _FILL_ORDER: PackedStringArray = ["warrior", "archer", "scout"]
@@ -23,6 +38,7 @@ static func play(setup: GameSetup, player: int) -> void:
 		return
 	if setup.players[player].eliminated:
 		return
+	_select_goal(setup, player)
 	_act_units(setup, player)
 	if setup.result != null:
 		return
@@ -125,6 +141,9 @@ static func _consider_moves(setup: GameSetup, unit: PlayerState.UnitState, best:
 				score = setup.config.ai_weight_closer * gain
 		if setup.map.land_at(cell) == "volcanic":
 			score -= setup.config.ai_weight_volcanic
+		# A negative one-ply score still rejects the step. The bonus cannot rescue it.
+		if score >= 0:
+			score += _step_bonus(setup, unit, unit.cell, cell)
 		_consider(best, score, "move", "", cell)
 
 
@@ -132,7 +151,13 @@ static func _apply(setup: GameSetup, unit: PlayerState.UnitState, action: Dictio
 	var kind := str(action["kind"])
 	var cell: Vector2i = action["cell"]
 	if kind == "found":
-		return setup.found_city(unit) != null
+		var city := setup.found_city(unit)
+		if city == null:
+			return false
+		var state := setup.players[unit.owner].goal
+		if state != null and state.goal_type == GOAL_EXPAND:
+			state.founded = true
+		return true
 	if kind == "move":
 		return setup.move_unit(unit, cell)
 	if kind == "ability":
@@ -165,7 +190,28 @@ static func _attack_score(setup: GameSetup, preview: Dictionary) -> int:
 
 
 static func _sprint_score(setup: GameSetup, unit: PlayerState.UnitState, ability_id: String) -> int:
-	var goal := _goal(setup, unit)
+	var tactical := _sprint_toward(setup, unit, ability_id, _goal(setup, unit))
+	var bonus := 0
+	var strategic := _followed_target(setup, unit)
+	if strategic != NO_CELL and tactical >= 0:
+		var gained := _sprint_gain(setup, unit, ability_id, strategic)
+		if gained > 0:
+			bonus = setup.config.ai_goal_step_bonus * gained
+	if tactical < 0:
+		return tactical
+	return tactical + bonus
+
+
+## One-ply Sprint value toward `goal`. 0 when Sprint does not open a strictly closer tile.
+static func _sprint_toward(setup: GameSetup, unit: PlayerState.UnitState, ability_id: String, goal: Vector2i) -> int:
+	var gained := _sprint_gain(setup, unit, ability_id, goal)
+	if gained <= 0:
+		return 0
+	return setup.config.ai_weight_sprint + setup.config.ai_weight_closer * gained
+
+
+## Hexes Sprint's new reach closes past the tiles already reachable. 0 when it does not help.
+static func _sprint_gain(setup: GameSetup, unit: PlayerState.UnitState, ability_id: String, goal: Vector2i) -> int:
 	if goal == NO_CELL:
 		return 0
 	var now := setup.reachable_tiles(unit)
@@ -178,7 +224,7 @@ static func _sprint_score(setup: GameSetup, unit: PlayerState.UnitState, ability
 	var later_dist := Hex.distance(Hex.offset_to_axial(later_cell), Hex.offset_to_axial(goal))
 	if later_dist >= now_dist or now.has(later_cell):
 		return 0
-	return setup.config.ai_weight_sprint + setup.config.ai_weight_closer * (now_dist - later_dist)
+	return now_dist - later_dist
 
 
 static func _closest(tiles: Dictionary, goal: Vector2i, fallback: Vector2i) -> Vector2i:
@@ -334,22 +380,27 @@ static func _nearest_city_axial(setup: GameSetup, unit: PlayerState.UnitState) -
 
 
 static func _good_found(setup: GameSetup, unit: PlayerState.UnitState, cell: Vector2i) -> bool:
+	return _found_site_ok(setup, unit.owner, cell, unit)
+
+
+## Found rules from ticket 16. `self_unit` is ignored when it already stands on `cell`.
+static func _found_site_ok(setup: GameSetup, player: int, cell: Vector2i, self_unit: PlayerState.UnitState) -> bool:
 	if not setup.map.in_bounds(cell) or not setup.map.is_passable(cell, setup.config):
 		return false
 	var land := setup.map.land_at(cell)
 	if land == "water" or land == "volcanic":
 		return false
 	var owner := setup.owner_at(cell)
-	if owner != -1 and owner != unit.owner:
+	if owner != -1 and owner != player:
 		return false
 	var other := setup._unit_at(cell)
-	if other != null and other != unit:
+	if other != null and other != self_unit:
 		return false
 	var axial := Hex.offset_to_axial(cell)
 	for city in setup.cities:
 		if Hex.distance(axial, Hex.offset_to_axial(city.cell)) < setup.config.city_min_distance:
 			return false
-	return not _threatened(setup, unit.owner, cell)
+	return not _threatened(setup, player, cell)
 
 
 static func _threatened(setup: GameSetup, player: int, cell: Vector2i) -> bool:
@@ -682,3 +733,618 @@ static func _cell_before(a: Vector2i, b: Vector2i) -> bool:
 	if aa.x != bb.x:
 		return aa.x < bb.x
 	return aa.y < bb.y
+
+
+## One strategic goal for this play. Units still choose with the one-ply scorer.
+static func _select_goal(setup: GameSetup, player: int) -> void:
+	var state := setup.players[player].goal
+	if state == null:
+		state = PlayerState.GoalState.new()
+		setup.players[player].goal = state
+	var continuing := not state.goal_type.is_empty()
+	if continuing:
+		state.turns_held += 1
+	var scored := _score_goals(setup, player)
+	if not continuing:
+		_pick_goal(setup, player, state, scored)
+		return
+	var drop := _goal_drop_reason(setup, player, state)
+	if not drop.is_empty():
+		_emit_goal(setup, player, state, drop, scored)
+		_clear_goal(state)
+		_pick_goal(setup, player, state, scored)
+		return
+	if state.goal_type != GOAL_DEFEND and scored.has(GOAL_DEFEND):
+		_emit_goal(setup, player, state, GOAL_EARLY_SWITCH, scored)
+		_assign_goal(state, GOAL_DEFEND, scored[GOAL_DEFEND])
+		_emit_goal(setup, player, state, GOAL_PICKED, scored)
+		return
+	var winner := _winning_goal(scored, state.goal_type)
+	var keep := state.turns_held < setup.config.ai_goal_min_turns or winner == state.goal_type
+	if keep:
+		if not scored.has(state.goal_type):
+			_emit_goal(setup, player, state, GOAL_DROPPED_GONE, scored)
+			_clear_goal(state)
+			_pick_goal(setup, player, state, scored)
+			return
+		_refresh_goal(state, scored[state.goal_type])
+		_emit_goal(setup, player, state, GOAL_HELD, scored)
+		return
+	if winner.is_empty():
+		_emit_goal(setup, player, state, GOAL_DROPPED_GONE, scored)
+		_clear_goal(state)
+		return
+	_assign_goal(state, winner, scored[winner])
+	_emit_goal(setup, player, state, GOAL_PICKED, scored)
+
+
+static func _pick_goal(setup: GameSetup, player: int, state: PlayerState.GoalState, scored: Dictionary) -> void:
+	var chosen := _winning_goal(scored, "")
+	if chosen.is_empty():
+		return
+	_assign_goal(state, chosen, scored[chosen])
+	_emit_goal(setup, player, state, GOAL_PICKED, scored)
+
+
+static func _assign_goal(state: PlayerState.GoalState, goal_type: String, entry: Dictionary) -> void:
+	state.goal_type = goal_type
+	state.target = entry["target"]
+	state.target_id = int(entry["target_id"])
+	state.turns_held = 0
+	state.founded = false
+
+
+static func _refresh_goal(state: PlayerState.GoalState, entry: Dictionary) -> void:
+	state.target = entry["target"]
+	state.target_id = int(entry["target_id"])
+
+
+static func _clear_goal(state: PlayerState.GoalState) -> void:
+	state.goal_type = ""
+	state.target = NO_CELL
+	state.target_id = -1
+	state.turns_held = 0
+	state.founded = false
+
+
+## Highest personality-multiplied score. On a tie, keep `current` when it is one of the ties.
+## Otherwise the fixed order in GOAL_TIE_ORDER. Invalid goals are absent from `scored`.
+static func _winning_goal(scored: Dictionary, current: String) -> String:
+	var best := -1
+	var winners: Array[String] = []
+	for goal_type in GOAL_TIE_ORDER:
+		if not scored.has(goal_type):
+			continue
+		var score := int(scored[goal_type]["score"])
+		if winners.is_empty() or score > best:
+			best = score
+			winners.clear()
+			winners.append(goal_type)
+		elif score == best:
+			winners.append(goal_type)
+	if winners.is_empty():
+		return ""
+	if not current.is_empty() and winners.has(current):
+		return current
+	return winners[0]
+
+
+static func _score_goals(setup: GameSetup, player: int) -> Dictionary:
+	var scored := {}
+	_offer_goal(setup, player, scored, GOAL_EXPAND, _expand_target(setup, player), -1)
+	var attack := _attack_city_target(setup, player)
+	_offer_goal(setup, player, scored, GOAL_ATTACK_CITY, attack, _city_id_at(setup, attack))
+	var hunt := _hunt_target(setup, player)
+	if not hunt.is_empty():
+		_offer_goal(setup, player, scored, GOAL_HUNT_ARMY, hunt["cell"], int(hunt["id"]))
+	var defend := _defend_target(setup, player)
+	_offer_goal(setup, player, scored, GOAL_DEFEND, defend, _city_id_at(setup, defend))
+	_offer_goal(setup, player, scored, GOAL_EXPLORE, _explore_target(setup, player), -1)
+	return scored
+
+
+static func _offer_goal(setup: GameSetup, player: int, scored: Dictionary, goal_type: String, target: Vector2i, target_id: int) -> void:
+	if target == NO_CELL:
+		return
+	scored[goal_type] = {
+		"score": _goal_points(setup, player, goal_type),
+		"target": target,
+		"target_id": target_id,
+	}
+
+
+static func _goal_points(setup: GameSetup, player: int, goal_type: String) -> int:
+	var base := 0
+	var multiplier := 1.0
+	match goal_type:
+		GOAL_EXPAND:
+			base = setup.config.ai_goal_score_expand
+			multiplier = _profile_multiplier(setup, player, "weight_found")
+		GOAL_ATTACK_CITY:
+			base = setup.config.ai_goal_score_attack_city
+			multiplier = _profile_multiplier(setup, player, "weight_capture")
+		GOAL_HUNT_ARMY:
+			base = setup.config.ai_goal_score_hunt_army
+			multiplier = _profile_multiplier(setup, player, "military_target")
+		GOAL_DEFEND:
+			base = setup.config.ai_goal_score_defend
+		GOAL_EXPLORE:
+			base = setup.config.ai_goal_score_explore
+			multiplier = _profile_multiplier(setup, player, "weight_explore")
+	return roundi(float(base) * multiplier)
+
+
+static func _profile_multiplier(setup: GameSetup, player: int, key: String) -> float:
+	var profile_name := setup.config.ai_profile_name(player)
+	if profile_name.is_empty() or not setup.config.ai_profiles.has(profile_name):
+		return 1.0
+	var weights: Dictionary = setup.config.ai_profiles[profile_name]
+	if not weights.has(key):
+		return 1.0
+	return float(weights[key])
+
+
+static func _goal_drop_reason(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	match state.goal_type:
+		GOAL_EXPAND:
+			return _expand_drop(setup, player, state)
+		GOAL_ATTACK_CITY:
+			return _attack_drop(setup, player, state)
+		GOAL_HUNT_ARMY:
+			return _hunt_drop(setup, player, state)
+		GOAL_DEFEND:
+			return _defend_drop(setup, player, state)
+		GOAL_EXPLORE:
+			return _explore_drop(setup, player, state)
+	return GOAL_DROPPED_GONE
+
+
+static func _expand_drop(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	if state.founded:
+		return GOAL_DROPPED_DONE
+	if not _expand_site_live(setup, player, state.target):
+		return GOAL_DROPPED_GONE
+	if not _goal_reachable(setup, player, GOAL_EXPAND, state.target):
+		return GOAL_DROPPED_UNREACHABLE
+	return ""
+
+
+static func _attack_drop(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	var city := setup.city_at_cell(state.target)
+	if city == null:
+		return GOAL_DROPPED_GONE
+	if city.player == player or setup.players[city.player].eliminated:
+		return GOAL_DROPPED_DONE
+	if not _knows(setup, player, city.cell):
+		return GOAL_DROPPED_GONE
+	if not _goal_reachable(setup, player, GOAL_ATTACK_CITY, city.cell):
+		return GOAL_DROPPED_UNREACHABLE
+	return ""
+
+
+static func _hunt_drop(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	var unit := _unit_by_global_id(setup, state.target_id)
+	if unit == null or unit.owner == player or not setup.config.unit(unit.unit_type).combatant:
+		return GOAL_DROPPED_DONE
+	if not _sees_unit(setup, player, unit):
+		return GOAL_DROPPED_DONE
+	if not _goal_reachable(setup, player, GOAL_HUNT_ARMY, unit.cell):
+		return GOAL_DROPPED_UNREACHABLE
+	return ""
+
+
+static func _defend_drop(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	var fresh := _defend_target(setup, player)
+	var city := setup.city_at_cell(state.target)
+	var stored_live := city != null and city.player == player and _city_threatened(setup, player, city.cell)
+	if fresh == NO_CELL:
+		if city == null or city.player != player:
+			return GOAL_DROPPED_GONE
+		return GOAL_DROPPED_DONE
+	# The stored city is gone or calm, and another own city is still threatened.
+	# That stays Defend and retargets. It is not an early switch and not a drop.
+	if not stored_live:
+		return ""
+	if not _goal_reachable(setup, player, GOAL_DEFEND, city.cell):
+		return GOAL_DROPPED_UNREACHABLE
+	return ""
+
+
+static func _explore_drop(setup: GameSetup, player: int, state: PlayerState.GoalState) -> String:
+	if not setup.config.ai_obeys_fog or not setup.map.in_bounds(state.target):
+		return GOAL_DROPPED_GONE
+	if setup.fog.sight(player, state.target) != FogState.Sight.UNREVEALED:
+		return GOAL_DROPPED_DONE
+	if _explore_target(setup, player) == NO_CELL:
+		return GOAL_DROPPED_DONE
+	if not _goal_reachable(setup, player, GOAL_EXPLORE, state.target):
+		return GOAL_DROPPED_UNREACHABLE
+	return ""
+
+
+static func _expand_target(setup: GameSetup, player: int) -> Vector2i:
+	var settler := _earliest_settler(setup, player)
+	if settler != null:
+		return _known_found_goal(setup, settler)
+	return _known_found_without_settler(setup, player)
+
+
+static func _known_found_goal(setup: GameSetup, unit: PlayerState.UnitState) -> Vector2i:
+	var best := NO_CELL
+	var best_dist := 999999
+	var origin := Hex.offset_to_axial(unit.cell)
+	for hex in Hex.disk(origin, setup.config.ai_found_radius):
+		var cell := Hex.axial_to_offset(hex)
+		if not _knows(setup, unit.owner, cell) or not _good_found(setup, unit, cell):
+			continue
+		var dist := Hex.distance(origin, hex)
+		if dist < best_dist or (dist == best_dist and (best == NO_CELL or _cell_before(cell, best))):
+			best = cell
+			best_dist = dist
+	return best
+
+
+static func _known_found_without_settler(setup: GameSetup, player: int) -> Vector2i:
+	var best := NO_CELL
+	var best_dist := 999999
+	var has_city := false
+	for city in setup.cities:
+		if city.player == player:
+			has_city = true
+			break
+	for row in setup.map.height:
+		for col in setup.map.width:
+			var cell := Vector2i(col, row)
+			if not _expand_site_live(setup, player, cell):
+				continue
+			if not has_city:
+				if best == NO_CELL or _cell_before(cell, best):
+					best = cell
+				continue
+			var dist := _nearest_own_city_distance(setup, player, cell)
+			if best == NO_CELL or dist < best_dist or (dist == best_dist and _cell_before(cell, best)):
+				best = cell
+				best_dist = dist
+	return best
+
+
+static func _expand_site_live(setup: GameSetup, player: int, cell: Vector2i) -> bool:
+	if not _knows(setup, player, cell):
+		return false
+	var settler := _earliest_settler(setup, player)
+	if settler != null:
+		return _good_found(setup, settler, cell)
+	return _found_site_ok(setup, player, cell, null)
+
+
+static func _attack_city_target(setup: GameSetup, player: int) -> Vector2i:
+	var best := NO_CELL
+	var best_dist := 999999
+	var best_hp := 999999
+	var found := false
+	for city in setup.cities:
+		if city.player == player or setup.players[city.player].eliminated:
+			continue
+		if not _knows(setup, player, city.cell):
+			continue
+		var dist := _measure_distance(setup, player, city.cell, false)
+		var better := not found or dist < best_dist or (dist == best_dist and city.hp < best_hp) or (dist == best_dist and city.hp == best_hp and _cell_before(city.cell, best))
+		if better:
+			best = city.cell
+			best_dist = dist
+			best_hp = city.hp
+			found = true
+	return best
+
+
+static func _hunt_target(setup: GameSetup, player: int) -> Dictionary:
+	var best_cell := NO_CELL
+	var best_id := -1
+	var best_dist := 999999
+	var best_hp := 999999
+	var found := false
+	for other in setup.players:
+		if other.index == player or other.eliminated:
+			continue
+		for unit in other.units:
+			if not setup.config.unit(unit.unit_type).combatant:
+				continue
+			if not _sees_unit(setup, player, unit):
+				continue
+			var dist := _measure_distance(setup, player, unit.cell, true)
+			var hp := unit.hp if unit.max_hp > 0 else 0
+			var better := not found or dist < best_dist or (dist == best_dist and hp < best_hp) or (dist == best_dist and hp == best_hp and _cell_before(unit.cell, best_cell))
+			if better:
+				best_cell = unit.cell
+				best_id = unit.id
+				best_dist = dist
+				best_hp = hp
+				found = true
+	if not found:
+		return {}
+	return {"cell": best_cell, "id": best_id}
+
+
+static func _defend_target(setup: GameSetup, player: int) -> Vector2i:
+	var best := NO_CELL
+	var best_threat := 999999
+	var radius: int = setup.config.ai_goal_defend_threat_radius
+	for city in setup.cities:
+		if city.player != player:
+			continue
+		var threat := _nearest_threat_distance(setup, player, city.cell)
+		if threat > radius:
+			continue
+		if best == NO_CELL or threat < best_threat or (threat == best_threat and _cell_before(city.cell, best)):
+			best = city.cell
+			best_threat = threat
+	return best
+
+
+static func _city_threatened(setup: GameSetup, player: int, cell: Vector2i) -> bool:
+	return _nearest_threat_distance(setup, player, cell) <= setup.config.ai_goal_defend_threat_radius
+
+
+## Distance from the nearest visible enemy combatant. A unit in fog is not a threat.
+static func _nearest_threat_distance(setup: GameSetup, player: int, cell: Vector2i) -> int:
+	var best := 999999
+	var axial := Hex.offset_to_axial(cell)
+	for other in setup.players:
+		if other.index == player or other.eliminated:
+			continue
+		for unit in other.units:
+			if not setup.config.unit(unit.unit_type).combatant:
+				continue
+			if not _sees_unit(setup, player, unit):
+				continue
+			var dist := Hex.distance(axial, Hex.offset_to_axial(unit.cell))
+			if dist < best:
+				best = dist
+	return best
+
+
+## Hex distance from the nearest own city, or from the nearest living unit when the rival has no city.
+## Hunt prefers a combat unit as the measuring point, then any living unit.
+## Two own cities at the same distance share that distance, so the earlier axial city does not change it.
+static func _measure_distance(setup: GameSetup, player: int, cell: Vector2i, combat_first: bool) -> int:
+	var best := 999999
+	var any := false
+	if not combat_first:
+		for city in setup.cities:
+			if city.player != player:
+				continue
+			any = true
+			best = mini(best, Hex.distance(Hex.offset_to_axial(city.cell), Hex.offset_to_axial(cell)))
+		if any:
+			return best
+	for unit in setup.players[player].units:
+		if combat_first and not setup.config.unit(unit.unit_type).combatant:
+			continue
+		any = true
+		best = mini(best, Hex.distance(Hex.offset_to_axial(unit.cell), Hex.offset_to_axial(cell)))
+	if any:
+		return best
+	if combat_first:
+		return _measure_distance(setup, player, cell, false)
+	return 999999
+
+
+static func _nearest_own_city_distance(setup: GameSetup, player: int, cell: Vector2i) -> int:
+	var best := 999999
+	for city in setup.cities:
+		if city.player != player:
+			continue
+		best = mini(best, Hex.distance(Hex.offset_to_axial(city.cell), Hex.offset_to_axial(cell)))
+	return best
+
+
+static func _explore_target(setup: GameSetup, player: int) -> Vector2i:
+	if not setup.config.ai_obeys_fog:
+		return NO_CELL
+	var best := NO_CELL
+	var best_dist := 999999
+	var best_id := 999999
+	for unit in setup.players[player].units:
+		if not _follows_explore(setup, unit):
+			continue
+		var spot := _explore_goal(setup, unit)
+		if spot == NO_CELL:
+			continue
+		var dist := Hex.distance(Hex.offset_to_axial(unit.cell), Hex.offset_to_axial(spot))
+		var take := best == NO_CELL or dist < best_dist
+		if not take and dist == best_dist and (_cell_before(spot, best) or (spot == best and unit.id < best_id)):
+			take = true
+		if take:
+			best = spot
+			best_dist = dist
+			best_id = unit.id
+	return best
+
+
+static func _earliest_settler(setup: GameSetup, player: int) -> PlayerState.UnitState:
+	var best: PlayerState.UnitState = null
+	for unit in setup.players[player].units:
+		if unit.unit_type != "settler":
+			continue
+		if best == null or unit.id < best.id:
+			best = unit
+	return best
+
+
+static func _city_id_at(setup: GameSetup, cell: Vector2i) -> int:
+	if cell == NO_CELL:
+		return -1
+	var city := setup.city_at_cell(cell)
+	if city == null:
+		return -1
+	return city.id
+
+
+static func _unit_by_global_id(setup: GameSetup, id: int) -> PlayerState.UnitState:
+	if id < 0:
+		return null
+	for player in setup.players:
+		for unit in player.units:
+			if unit.id == id:
+				return unit
+	return null
+
+
+## True when some relevant unit can reach a tile that completes the goal, on known passable land.
+static func _goal_reachable(setup: GameSetup, player: int, goal_type: String, target: Vector2i) -> bool:
+	if target == NO_CELL:
+		return false
+	for unit in setup.players[player].units:
+		if not _relevant_unit(setup, unit, goal_type):
+			continue
+		var goals := _completion_cells(setup, unit, goal_type, target)
+		if _reaches(setup, player, unit, goals, goal_type == GOAL_EXPLORE):
+			return true
+	return false
+
+
+static func _relevant_unit(setup: GameSetup, unit: PlayerState.UnitState, goal_type: String) -> bool:
+	if goal_type == GOAL_EXPAND:
+		return unit.unit_type == "settler"
+	if goal_type == GOAL_EXPLORE:
+		return _follows_explore(setup, unit)
+	return setup.config.unit(unit.unit_type).combatant
+
+
+static func _follows_explore(setup: GameSetup, unit: PlayerState.UnitState) -> bool:
+	return unit.unit_type == "settler" or setup.config.unit(unit.unit_type).combatant
+
+
+static func _completion_cells(setup: GameSetup, unit: PlayerState.UnitState, goal_type: String, target: Vector2i) -> Dictionary:
+	var cells := {}
+	if goal_type == GOAL_EXPAND or goal_type == GOAL_EXPLORE:
+		cells[target] = true
+		return cells
+	var reach := _attack_range(setup, unit)
+	var axial := Hex.offset_to_axial(target)
+	if goal_type == GOAL_HUNT_ARMY:
+		if reach <= 0:
+			return cells
+		for hex in Hex.disk(axial, reach):
+			var cell := Hex.axial_to_offset(hex)
+			if cell == target or not setup.map.in_bounds(cell):
+				continue
+			cells[cell] = true
+		return cells
+	if setup.map.in_bounds(target):
+		cells[target] = true
+	if reach > 0:
+		for hex in Hex.disk(axial, reach):
+			var cell := Hex.axial_to_offset(hex)
+			if setup.map.in_bounds(cell):
+				cells[cell] = true
+	return cells
+
+
+static func _attack_range(setup: GameSetup, unit: PlayerState.UnitState) -> int:
+	var best := 0
+	for ability_id in setup.unit_abilities(unit):
+		var ability := setup.config.ability(ability_id)
+		if ability.effect != "damage":
+			continue
+		if ability.range > best:
+			best = ability.range
+	return best
+
+
+## Breadth-first search over known passable tiles. The explore tile may be the one unrevealed step.
+static func _reaches(setup: GameSetup, player: int, unit: PlayerState.UnitState, goals: Dictionary, allow_unrevealed_goal: bool) -> bool:
+	if goals.is_empty():
+		return false
+	if goals.has(unit.cell):
+		return true
+	var queue: Array[Vector2i] = [unit.cell]
+	var seen := {unit.cell: true}
+	var head := 0
+	while head < queue.size():
+		var current: Vector2i = queue[head]
+		head += 1
+		for hex in Hex.neighbors(Hex.offset_to_axial(current)):
+			var next := Hex.axial_to_offset(hex)
+			if seen.has(next) or not setup.map.in_bounds(next):
+				continue
+			var is_goal: bool = goals.has(next)
+			if is_goal:
+				if not setup.map.is_passable(next, setup.config):
+					continue
+				if not allow_unrevealed_goal and not _knows(setup, player, next):
+					continue
+				return true
+			if not _walkable_known(setup, player, next):
+				continue
+			seen[next] = true
+			queue.append(next)
+	return false
+
+
+static func _walkable_known(setup: GameSetup, player: int, cell: Vector2i) -> bool:
+	if not _knows(setup, player, cell):
+		return false
+	if not setup.map.is_passable(cell, setup.config):
+		return false
+	var city := setup.city_at_cell(cell)
+	if city != null and city.player != player:
+		return false
+	return true
+
+
+static func _followed_target(setup: GameSetup, unit: PlayerState.UnitState) -> Vector2i:
+	var state := setup.players[unit.owner].goal
+	if state == null or state.goal_type.is_empty() or state.target == NO_CELL:
+		return NO_CELL
+	if not _unit_follows(setup, unit, state.goal_type):
+		return NO_CELL
+	return state.target
+
+
+static func _unit_follows(setup: GameSetup, unit: PlayerState.UnitState, goal_type: String) -> bool:
+	var settler := unit.unit_type == "settler"
+	var combatant := setup.config.unit(unit.unit_type).combatant
+	match goal_type:
+		GOAL_EXPAND:
+			return settler
+		GOAL_ATTACK_CITY, GOAL_HUNT_ARMY, GOAL_DEFEND:
+			return combatant
+		GOAL_EXPLORE:
+			return settler or combatant
+	return false
+
+
+static func _step_bonus(setup: GameSetup, unit: PlayerState.UnitState, from_cell: Vector2i, to_cell: Vector2i) -> int:
+	var goal := _followed_target(setup, unit)
+	if goal == NO_CELL:
+		return 0
+	var gain := Hex.distance(Hex.offset_to_axial(from_cell), Hex.offset_to_axial(goal)) - Hex.distance(Hex.offset_to_axial(to_cell), Hex.offset_to_axial(goal))
+	if gain <= 0:
+		return 0
+	return setup.config.ai_goal_step_bonus * gain
+
+
+static func _score_map(scored: Dictionary) -> Dictionary:
+	var out := {}
+	for goal_type in GOAL_TIE_ORDER:
+		if scored.has(goal_type):
+			out[goal_type] = int(scored[goal_type]["score"])
+	return out
+
+
+static func _emit_goal(setup: GameSetup, player: int, state: PlayerState.GoalState, reason: String, scored: Dictionary) -> void:
+	if setup.log == null or state.goal_type.is_empty():
+		return
+	setup.log.append(GameLog.goal_event(
+		setup.turn,
+		player,
+		MatchResult.player_name(player, setup.human_index),
+		setup.config.ai_profile_name(player),
+		state.goal_type,
+		state.target,
+		state.target_id,
+		state.turns_held,
+		reason,
+		_score_map(scored),
+	))

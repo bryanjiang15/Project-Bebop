@@ -106,6 +106,12 @@ func _run() -> void:
 		print("FAIL start profiles ", logged_players)
 		quit(1)
 		return
+	var goal_events := _SceneDriver.count_kind(events, "goal")
+	if goal_events < 1:
+		print("FAIL no goal events")
+		quit(1)
+		return
+	print("PASS goal events ", goal_events)
 	if _SceneDriver.count_kind(events, "start") != 1 or human_casts != 2 or _SceneDriver.count_kind(events, "cast") < 2 or _SceneDriver.count_kind(events, "end") != 1:
 		print("FAIL events ", events.size(), " human casts ", human_casts)
 		quit(1)

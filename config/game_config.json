@@ -193,6 +193,14 @@
     "improve_lands": ["forest", "hills", "plains"],
     "worsen_lands": ["water", "volcanic"],
     "min_spell_score": 8,
+    "goal_min_turns": 3,
+    "goal_step_bonus": 12,
+    "goal_defend_threat_radius": 3,
+    "goal_score_expand": 45,
+    "goal_score_attack_city": 40,
+    "goal_score_hunt_army": 35,
+    "goal_score_defend": 80,
+    "goal_score_explore": 15,
     "profiles": {
       "balanced": {
         "weight_found": 1.0,

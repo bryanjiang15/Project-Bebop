@@ -25,7 +25,7 @@ Each line is flushed as it is written, so a crash keeps every event up to the la
 
 ## Lines
 
-Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, or `end`. Cells are odd-r offset coordinates, the same `Vector2i` as `UnitState.cell`: `col` is x, `row` is y. An owner of `-1` means nobody owns the tile. Names are `MatchResult.player_name`: `You` for the human, `Rival N` with N one-based for everyone else (player 1 is `Rival 2`).
+Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, `goal`, or `end`. Cells are odd-r offset coordinates, the same `Vector2i` as `UnitState.cell`: `col` is x, `row` is y. An owner of `-1` means nobody owns the tile. Names are `MatchResult.player_name`: `You` for the human, `Rival N` with N one-based for everyone else (player 1 is `Rival 2`).
 
 `start`:
 
@@ -56,6 +56,14 @@ Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, or `end`
 ```
 
 `cause` is `founded`, `captured`, or `lost`. `old_cap` and `new_cap` are `GameSetup.max_casts` before and after the city count changed. The view does not write this line.
+
+`goal` (one per pick, hold, drop, or early switch, at the start of that rival's `RivalAI.play`; unit actions do not write it):
+
+```json
+{"event":"goal","turn":4,"player":1,"player_name":"Rival 2","profile":"aggressive","goal":"defend","target":{"col":12,"row":8},"target_id":3,"turns_held":0,"reason":"picked","scores":{"defend":80,"attack_city":80,"hunt_army":70,"expand":23,"explore":8}}
+```
+
+`goal` is `expand`, `attack_city`, `hunt_army`, `defend`, or `explore`. `profile` is the rival's profile name, empty when a soaked human is played. `target` is the odd-r cell. `target_id` is the city id for Attack City and Defend, the enemy unit id for Hunt Army, and `-1` for Expand and Explore. `turns_held` is 0 on the play that picks the goal. `reason` is `picked`, `held`, `dropped_gone`, `dropped_unreachable`, `dropped_done`, or `early_switch_threat`. `scores` lists only the goals that had a target this evaluation, in tie-break order, after the personality multiply. A drop or an early switch that picks a replacement on the same evaluation writes the drop or `early_switch_threat` line first, then a `picked` line. Nothing is drawn on the HUD.
 
 `end`:
 

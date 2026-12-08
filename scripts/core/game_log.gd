@@ -8,6 +8,7 @@ extends RefCounted
 const START := "start"
 const CAST := "cast"
 const SPELL_CAP := "spell_cap"
+const GOAL := "goal"
 const END := "end"
 
 ## Tests set this to a directory before GameSetup.start. Empty uses config.
@@ -75,6 +76,24 @@ static func spell_cap_event(turn_number: int, player_index: int, player_name: St
 		"old_cap": old_cap,
 		"new_cap": new_cap,
 		"cause": cause,
+	}
+
+
+## One evaluation of a rival's strategic goal. `scores` maps a valid goal type to its
+## personality-multiplied score. Invalid goals are omitted. `target_id` is a unit or city id, or -1.
+static func goal_event(turn_number: int, player_index: int, player_name: String, profile: String, goal_type: String, target: Vector2i, target_id: int, turns_held: int, reason: String, scores: Dictionary) -> Dictionary:
+	return {
+		"event": GOAL,
+		"turn": turn_number,
+		"player": player_index,
+		"player_name": player_name,
+		"profile": profile,
+		"goal": goal_type,
+		"target": {"col": target.x, "row": target.y},
+		"target_id": target_id,
+		"turns_held": turns_held,
+		"reason": reason,
+		"scores": scores,
 	}
 
 

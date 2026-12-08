@@ -19,6 +19,21 @@ Ticket 18 moved the last AI search literals into that same object. The behavior 
 
 `ai.explore_radius` is already 4. It is the explore disk, not the found search.
 
+Ticket 35 adds the strategic-goal numbers. All of them are required. A missing path fails the load the same way as any other key. They are build assumptions, recorded as D1–D11 in `docs/agreed_defaults.md`. The five goal type ids and the log reasons stay in code.
+
+| Key | Shipped value | What it is |
+| --- | --- | --- |
+| `ai.goal_min_turns` | 3 | Plays a goal must be held before a higher score may replace it |
+| `ai.goal_step_bonus` | 12 | Added per hex a following unit closes on the strategic target |
+| `ai.goal_defend_threat_radius` | 3 | Visible enemy combat units this close threaten an own city |
+| `ai.goal_score_expand` | 45 | Base score for Expand, before the `weight_found` multiplier |
+| `ai.goal_score_attack_city` | 40 | Base score for Attack City, before the `weight_capture` multiplier |
+| `ai.goal_score_hunt_army` | 35 | Base score for Hunt Army, before the `military_target` multiplier |
+| `ai.goal_score_defend` | 80 | Base score for Defend. Personality does not multiply it |
+| `ai.goal_score_explore` | 15 | Base score for Explore, before the `weight_explore` multiplier |
+
+`ai.settle_threat` stays 2. Defend does not read it.
+
 ## Personalities
 
 Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multiplier sets. Every profile requires `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`, each a number. `ai.rival_profiles` is one profile name per non-human player, in player-index order. A missing key, a missing multiplier, an unknown name, or the wrong length fails the load. There is no silent 1.0.
