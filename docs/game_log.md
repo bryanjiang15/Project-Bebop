@@ -25,7 +25,7 @@ Each line is flushed as it is written, so a crash keeps every event up to the la
 
 ## Lines
 
-Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, `goal`, or `end`. Cells are odd-r offset coordinates, the same `Vector2i` as `UnitState.cell`: `col` is x, `row` is y. An owner of `-1` means nobody owns the tile. Names are `MatchResult.player_name`: `You` for the human, `Rival N` with N one-based for everyone else (player 1 is `Rival 2`).
+Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, `goal`, `threat`, or `end`. Cells are odd-r offset coordinates, the same `Vector2i` as `UnitState.cell`: `col` is x, `row` is y. An owner of `-1` means nobody owns the tile. Names are `MatchResult.player_name`: `You` for the human, `Rival N` with N one-based for everyone else (player 1 is `Rival 2`).
 
 `start`:
 
@@ -64,6 +64,14 @@ Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, `goal`, 
 ```
 
 `goal` is `expand`, `attack_city`, `hunt_army`, `defend`, or `explore`. `profile` is the rival's profile name, empty when a soaked human is played. `target` is the odd-r cell. `target_id` is the city id for Attack City and Defend, the enemy unit id for Hunt Army, and `-1` for Expand and Explore. `turns_held` is 0 on the play that picks the goal. `reason` is `picked`, `held`, `dropped_gone`, `dropped_unreachable`, `dropped_done`, or `early_switch_threat`. `scores` lists only the goals that had a target this evaluation, in tie-break order, after the personality multiply. A drop or an early switch that picks a replacement on the same evaluation writes the drop or `early_switch_threat` line first, then a `picked` line. Nothing is drawn on the HUD.
+
+`threat` (one per rival `RivalAI.play` when `ai.threat_enabled` is true, after the goal lines and before units act; the human index writes none):
+
+```json
+{"event":"threat","turn":4,"player":1,"player_name":"Rival 2","profile":"aggressive","sources":[{"unit_id":7,"owner":0,"type":"archer","cell":{"col":8,"row":8},"hp":100,"reach_tiles":[{"col":8,"row":8},{"col":9,"row":8}]}],"cities":[{"city_id":1,"cell":{"col":12,"row":8},"hp":100,"pressure":36}],"units_at_risk":[{"unit_id":4,"cell":{"col":10,"row":8},"hp":30,"threat":36}]}
+```
+
+`sources` is one entry per visible enemy combat unit, in player-index order and then unit id. `reach_tiles` is the reach set (where that unit could stand and still attack), sorted by axial `(q, r)`, not the hit set. `cities` is empty when nothing is visible. Otherwise it is every city that rival owns, earlier axial cell first, with `pressure` from the map. `units_at_risk` is that rival's units whose current tile is lethal, in unit-id order, with the threat number on that tile. `ai.threat_enabled` false writes no `threat` line. Nothing is drawn on the HUD.
 
 `end`:
 

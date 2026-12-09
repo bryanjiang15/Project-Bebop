@@ -210,6 +210,13 @@ func _test_config() -> void:
 		"ai.goal_score_hunt_army",
 		"ai.goal_score_defend",
 		"ai.goal_score_explore",
+		"ai.threat_enabled",
+		"ai.threat_danger_pct",
+		"ai.threat_move_penalty",
+		"ai.threat_target_hex_penalty",
+		"ai.focus_wounded_weight",
+		"ai.focus_tile_bonus",
+		"ai.focus_tile_min_missing_pct",
 	]
 	for path in ai_keys:
 		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
@@ -376,6 +383,8 @@ func _test_config_inventory() -> void:
 			_ok(required.has(key) and present.has(key), "%s -> %s" % [label, key])
 	_ok(cfg.ai_max_unit_steps == 8 and cfg.ai_found_radius == 5 and cfg.ai_explore_radius == 4, "step cap, found radius, and explore radius stay distinct")
 	_ok(cfg.ai_goal_min_turns == 3 and cfg.ai_goal_step_bonus == 12 and cfg.ai_goal_defend_threat_radius == 3, "goal duration, step bonus, and defend radius")
+	_ok(cfg.ai_threat_enabled and cfg.ai_threat_danger_pct == 100 and cfg.ai_threat_move_penalty == 60 and cfg.ai_threat_target_hex_penalty == 2, "threat map defaults")
+	_ok(cfg.ai_focus_wounded_weight == 40 and cfg.ai_focus_tile_bonus == 24 and cfg.ai_focus_tile_min_missing_pct == 30, "focus fire defaults")
 	_ok(cfg.ai_goal_score_expand == 45 and cfg.ai_goal_score_attack_city == 40 and cfg.ai_goal_score_hunt_army == 35 and cfg.ai_goal_score_defend == 80 and cfg.ai_goal_score_explore == 15, "goal base scores")
 	_ok(_string_list(cfg.ai_improve_lands) == "forest,hills,plains", "improve lands are forest, hills, plains")
 	_ok(_string_list(cfg.ai_worsen_lands) == "water,volcanic", "worsen lands are water and volcanic")
@@ -438,7 +447,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: ties and borders": ["ties.order", "borders.can_claim_water", "borders.can_claim_owned_tiles"],
 		"Agreed: orders": ["units.skip_enabled", "units.fortify_enabled", "units.fortify_defense_bonus", "units.end_turn_warns_if_unordered"],
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
-		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore"],
+		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore", "ai.threat_enabled", "ai.threat_danger_pct", "ai.threat_move_penalty", "ai.threat_target_hex_penalty", "ai.focus_wounded_weight", "ai.focus_tile_bonus", "ai.focus_tile_min_missing_pct"],
 		"AI personalities": _personality_paths(),
 	}
 
@@ -4121,6 +4130,7 @@ func _test_rival_ai() -> void:
 	_ai_spells_and_fog()
 	_ai_hazards_and_finish()
 	_ai_goals()
+	_ai_threat()
 
 
 func _ai_cfg() -> GameConfig:
@@ -4330,6 +4340,8 @@ func _ai_combat() -> void:
 	_ok(town.hp < town_hp and archer.used_ability, "volley may hit an enemy city")
 	var sprint := _blank_setup("plains")
 	sprint.config.ai_obeys_fog = false
+	# Threat off: this pins Sprint, and the quarry's reach would otherwise reject the closing steps.
+	sprint.config.ai_threat_enabled = false
 	# Same as the step cap: bonus off so Sprint still beats a full walk toward the quarry.
 	sprint.config.ai_goal_step_bonus = 0
 	var runner := sprint.spawn_unit(1, "scout", Vector2i(4, 8))
@@ -4715,4 +4727,373 @@ func _goal_same_state() -> void:
 	var left: Dictionary = RivalAI._best_action(first, first.players[1].units[0])
 	var right: Dictionary = RivalAI._best_action(second, second.players[1].units[0])
 	_ok(left["kind"] == right["kind"] and left["cell"] == right["cell"] and int(left["score"]) == int(right["score"]), "the same state picks the same action")
+
+
+func _ai_threat() -> void:
+	print("[ai threat]")
+	_threat_damage_numbers()
+	_threat_hidden_and_city()
+	_threat_lethal_and_capture()
+	_threat_focus()
+	_threat_goals()
+	_threat_log_and_determinism()
+	RivalAI._close_threat()
+
+
+func _threat_damage_numbers() -> void:
+	var game := _blank_setup("plains")
+	var tile := Vector2i(10, 8)
+	var warrior := game.spawn_unit(1, "warrior", tile)
+	var foe := game.spawn_unit(0, "warrior", _step(tile, Hex.EAST, 1))
+	var archer := game.spawn_unit(0, "archer", _step(tile, Hex.WEST, 2))
+	RivalAI._open_threat(game, 1)
+	_ok(foe != null and archer != null and RivalAI._tile_threat(game, warrior, tile, false) == 66, "plains threat is archer 36 plus warrior 30")
+	game.map.set_land(tile, "hills")
+	_ok(RivalAI._tile_threat(game, warrior, tile, false) == 55, "hills threat is archer 30 plus warrior 25")
+	game.map.set_land(tile, "plains")
+	warrior.fortified = true
+	_ok(RivalAI._tile_threat(game, warrior, tile, true) == 55, "fortify counts while the unit stands still")
+	_ok(RivalAI._tile_threat(game, warrior, tile, false) == 66, "a step off the tile does not keep fortify")
+	RivalAI._close_threat()
+	var reach := _blank_setup("plains")
+	var scout_at := Vector2i(8, 8)
+	var scout := reach.spawn_unit(0, "scout", scout_at)
+	var eyes := reach.spawn_unit(1, "warrior", _step(scout_at, Hex.WEST, 2))
+	RivalAI._open_threat(reach, 1)
+	var near := _step(scout_at, Hex.EAST, 3)
+	var far := _step(scout_at, Hex.EAST, 4)
+	_ok(scout != null and eyes != null and reach.fog.unit_visible(1, scout.cell), "the scout is visible")
+	_ok(RivalAI._tile_threat(reach, eyes, near, false) > 0, "a scout threatens three hexes with a strike")
+	_ok(RivalAI._tile_threat(reach, eyes, far, false) == 0, "sprint is not added to enemy reach")
+	var max_reach := 0
+	for source in RivalAI._sources:
+		if int(source["unit_id"]) != scout.id:
+			continue
+		for cell in source["reach"]:
+			max_reach = maxi(max_reach, Hex.distance(Hex.offset_to_axial(scout.cell), Hex.offset_to_axial(cell)))
+	_ok(max_reach == 2, "scout reach keeps one AP for the strike")
+	RivalAI._close_threat()
+
+
+func _threat_hidden_and_city() -> void:
+	var origin := Vector2i(10, 8)
+	var step := _step(origin, Hex.EAST, 1)
+	var bait := _step(origin, Hex.EAST, 2)
+	var seat := _threat_seat(origin, step, bait, 3, 2)
+	_ok(seat.x >= 0, "an archer seat covers the step and not the warrior")
+	var hidden := _blank_setup("plains")
+	hidden.config.ai_goal_step_bonus = 0
+	var walker := hidden.spawn_unit(1, "warrior", origin)
+	walker.hp = 30
+	walker.ap = 1
+	hidden.spawn_unit(0, "settler", bait)
+	var lurker := hidden.spawn_unit(0, "archer", seat)
+	_wall(hidden, seat)
+	_ok(lurker != null and not hidden.fog.unit_visible(1, seat) and hidden.fog.unit_visible(1, bait), "the archer is hidden and the settler is seen")
+	RivalAI.play(hidden, 1)
+	_ok(walker.cell == step, "a hidden enemy adds no threat")
+	var shown := _blank_setup("plains")
+	shown.config.ai_obeys_fog = false
+	shown.config.ai_goal_step_bonus = 0
+	var cautious := shown.spawn_unit(1, "warrior", origin)
+	cautious.hp = 30
+	cautious.ap = 1
+	shown.spawn_unit(0, "settler", bait)
+	shown.spawn_unit(0, "archer", seat)
+	_wall(shown, seat)
+	RivalAI.play(shown, 1)
+	_ok(cautious.cell == origin and cautious.order == GameSetup.ORDER_FORTIFY, "a visible archer rejects the lethal step")
+	var city_only := _blank_setup("plains")
+	var camp := Vector2i(8, 8)
+	var town := city_only.found_city(city_only.spawn_unit(0, "settler", camp))
+	var near := city_only.spawn_unit(1, "warrior", _step(camp, Hex.WEST, 2))
+	near.hp = 20
+	RivalAI._open_threat(city_only, 1)
+	_ok(town != null and RivalAI._sources.is_empty() and RivalAI._tile_threat(city_only, near, near.cell, true) == 0, "cities add no threat")
+	RivalAI._close_threat()
+
+
+func _threat_lethal_and_capture() -> void:
+	var origin := Vector2i(10, 8)
+	var step := _step(origin, Hex.EAST, 1)
+	var seat := _threat_seat(origin, step, step, 2, 2)
+	_ok(seat.x >= 0, "an archer seat covers the warrior and the next tile")
+	var equal := _blank_setup("plains")
+	equal.config.ai_weight_closer = 0
+	var mover := equal.spawn_unit(1, "warrior", origin)
+	mover.hp = 30
+	mover.ap = 1
+	equal.spawn_unit(0, "archer", seat)
+	_wall(equal, seat)
+	equal.players[1].goal.goal_type = RivalAI.GOAL_EXPLORE
+	equal.players[1].goal.target = _step(origin, Hex.EAST, 4)
+	RivalAI._open_threat(equal, 1)
+	var here := RivalAI._tile_threat(equal, mover, origin, true)
+	var there := RivalAI._tile_threat(equal, mover, step, false)
+	var taken: Dictionary = RivalAI._best_action(equal, mover)
+	_ok(here > 0 and here == there and taken["cell"] == step, "equal threat does not freeze a step")
+	RivalAI._close_threat()
+	var capture := _blank_setup("plains")
+	capture.config.ai_obeys_fog = false
+	capture.config.ai_threat_move_penalty = 1000
+	capture.config.ai_goal_step_bonus = 0
+	var hunter := capture.spawn_unit(1, "warrior", origin)
+	hunter.hp = 30
+	var settler := capture.spawn_unit(0, "settler", step)
+	var cover := _threat_seat(origin, step, step, 3, 2)
+	capture.spawn_unit(0, "archer", cover)
+	_wall(capture, cover)
+	RivalAI.play(capture, 1)
+	_ok(settler != null and cover.x >= 0 and hunter.cell == step, "a capture step is exempt from the lethal penalty")
+	var defend := _blank_setup("plains")
+	defend.config.ai_weight_closer = 0
+	defend.config.ai_threat_move_penalty = 1000
+	var guard := defend.spawn_unit(1, "warrior", origin)
+	guard.hp = 30
+	guard.ap = 1
+	var home := defend.found_city(defend.spawn_unit(1, "settler", step))
+	var watch := _threat_seat(origin, step, step, 3, 2)
+	defend.spawn_unit(0, "archer", watch)
+	_wall(defend, watch)
+	defend.players[1].goal.goal_type = RivalAI.GOAL_DEFEND
+	defend.players[1].goal.target = home.cell
+	RivalAI._open_threat(defend, 1)
+	var held: Dictionary = RivalAI._best_action(defend, guard)
+	_ok(home != null and watch.x >= 0 and RivalAI._in_danger(defend, guard, step, false) and held["cell"] == home.cell, "a defend step onto its city ignores the lethal penalty")
+	RivalAI._close_threat()
+
+
+func _threat_focus() -> void:
+	var game := _blank_setup("plains")
+	var origin := Vector2i(10, 8)
+	var archer := game.spawn_unit(1, "archer", origin)
+	var left := _step(origin, Hex.WEST, 2)
+	var right := _step(origin, Hex.EAST, 2)
+	var earlier := left if RivalAI._cell_before(left, right) else right
+	var later := right if earlier == left else left
+	var healthy := game.spawn_unit(0, "warrior", earlier)
+	var wounded := game.spawn_unit(0, "warrior", later)
+	wounded.hp = 30
+	RivalAI._open_threat(game, 1)
+	var shot: Dictionary = RivalAI._best_action(game, archer)
+	var damage := Combat.damage(game.config, 25.0, 20.0)
+	var missing := int((wounded.max_hp - wounded.hp) * 100 / wounded.max_hp)
+	var want := damage * game.config.ai_weight_damage + game.config.ai_weight_kill + int(game.config.ai_focus_wounded_weight * missing / 100)
+	_ok(damage == 36 and missing == 70 and want == 262, "the worked wounded kill score is 262")
+	_ok(shot["ability"] == "shoot" and shot["cell"] == wounded.cell and int(shot["score"]) == want, "a wounded target is preferred")
+	RivalAI._close_threat()
+	game.config.ai_threat_enabled = false
+	# 36 damage kills 30 HP, so the kill bonus would still prefer the wounded unit with the map closed.
+	wounded.hp = 80
+	var plain: Dictionary = RivalAI._best_action(game, archer)
+	_ok(plain["cell"] == healthy.cell and int(plain["score"]) == damage * game.config.ai_weight_damage, "threat off keeps the earlier equal target")
+	var approach := _blank_setup("plains")
+	approach.config.ai_weight_closer = 0
+	var warrior := approach.spawn_unit(1, "warrior", origin)
+	var quarry := approach.spawn_unit(0, "warrior", _step(origin, Hex.EAST, 2))
+	quarry.hp = 40
+	RivalAI._open_threat(approach, 1)
+	var closed: Dictionary = RivalAI._best_action(approach, warrior)
+	_ok(closed["kind"] == "move" and closed["cell"] == _step(origin, Hex.EAST, 1) and int(closed["score"]) == approach.config.ai_focus_tile_bonus, "a tile that strikes a wounded enemy gets the flat bonus")
+	quarry.hp = 100
+	var full: Dictionary = RivalAI._best_action(approach, warrior)
+	_ok(int(full["score"]) == 0, "a healthy enemy does not pull the step")
+	quarry.hp = 70
+	var edge: Dictionary = RivalAI._best_action(approach, warrior)
+	_ok(edge["cell"] == _step(origin, Hex.EAST, 1), "30 percent missing is enough")
+	quarry.hp = 71
+	var under: Dictionary = RivalAI._best_action(approach, warrior)
+	_ok(int(under["score"]) == 0, "29 percent missing is not enough")
+	var danger := _blank_setup("plains")
+	danger.config.ai_weight_closer = 0
+	danger.config.ai_obeys_fog = false
+	var shy := danger.spawn_unit(1, "warrior", origin)
+	shy.hp = 20
+	var hurt := danger.spawn_unit(0, "warrior", _step(origin, Hex.EAST, 2))
+	hurt.hp = 40
+	var seat := _threat_seat(origin, _step(origin, Hex.EAST, 1), hurt.cell, 3, 2)
+	danger.spawn_unit(0, "archer", seat)
+	_wall(danger, seat)
+	RivalAI._open_threat(danger, 1)
+	var refused: Dictionary = RivalAI._best_action(danger, shy)
+	_ok(seat.x >= 0 and int(refused["score"]) == 0, "the strike bonus is not added on a lethal tile")
+	RivalAI._close_threat()
+
+
+func _threat_goals() -> void:
+	var ranked := _blank_setup("plains")
+	var home_a := ranked.found_city(ranked.spawn_unit(1, "settler", Vector2i(6, 6)))
+	var home_b := ranked.found_city(ranked.spawn_unit(1, "settler", Vector2i(18, 6)))
+	var scout := ranked.spawn_unit(0, "scout", _step(home_a.cell, Hex.EAST, 1))
+	var archer := ranked.spawn_unit(0, "archer", _step(home_b.cell, Hex.EAST, 3))
+	_ok(home_a != null and home_b != null and ranked.fog.unit_visible(1, scout.cell) and ranked.fog.unit_visible(1, archer.cell), "both threats are visible")
+	_ok(Hex.distance(Hex.offset_to_axial(home_b.cell), Hex.offset_to_axial(archer.cell)) == 3, "the far threat is on the defend radius")
+	RivalAI._open_threat(ranked, 1)
+	_ok(RivalAI._city_pressure(ranked, home_b) > RivalAI._city_pressure(ranked, home_a), "the archer puts more pressure on its city")
+	_ok(RivalAI._defend_target(ranked, 1) == home_b.cell, "the map ranks the city under more pressure")
+	RivalAI._close_threat()
+	ranked.config.ai_threat_enabled = false
+	RivalAI._open_threat(ranked, 1)
+	_ok(RivalAI._defend_target(ranked, 1) == home_a.cell, "threat off keeps the nearer threat")
+	var radius := _blank_setup("plains")
+	var home := radius.found_city(radius.spawn_unit(1, "settler", Vector2i(8, 8)))
+	var outsider := radius.spawn_unit(0, "warrior", _step(home.cell, Hex.EAST, 4))
+	var spotter := radius.spawn_unit(1, "warrior", _step(outsider.cell, Hex.WEST, 1))
+	RivalAI._open_threat(radius, 1)
+	_ok(home != null and spotter != null and radius.fog.unit_visible(1, outsider.cell), "the far warrior is visible")
+	_ok(Hex.distance(Hex.offset_to_axial(home.cell), Hex.offset_to_axial(outsider.cell)) == 4 and RivalAI._defend_target(radius, 1) == RivalAI.NO_CELL, "defend still requires radius 3")
+	RivalAI._close_threat()
+	var hunt := _blank_setup("plains")
+	hunt.config.ai_obeys_fog = false
+	var nest := Vector2i(14, 9)
+	hunt.spawn_unit(1, "warrior", nest)
+	var guarded := hunt.spawn_unit(0, "warrior", _step(nest, Hex.NORTHEAST, 3))
+	guarded.hp = 40
+	hunt.spawn_unit(0, "warrior", _step(guarded.cell, Hex.NORTHEAST, 1))
+	var alone := hunt.spawn_unit(0, "warrior", _step(nest, Hex.SOUTHWEST, 3))
+	RivalAI._open_threat(hunt, 1)
+	_ok(RivalAI._hunt_target(hunt, 1)["cell"] == alone.cell, "hunt prefers the unguarded army")
+	RivalAI._close_threat()
+	hunt.config.ai_threat_enabled = false
+	_ok(RivalAI._hunt_target(hunt, 1)["cell"] == guarded.cell, "threat off keeps the nearer lower-HP army")
+	var siege := _blank_setup("plains")
+	siege.config.ai_obeys_fog = false
+	var base := Vector2i(14, 8)
+	siege.found_city(siege.spawn_unit(1, "settler", base))
+	var held_city := siege.found_city(siege.spawn_unit(0, "settler", _step(base, Hex.EAST, 6)))
+	var open_city := siege.found_city(siege.spawn_unit(0, "settler", _step(base, Hex.WEST, 6)))
+	held_city.hp = 40
+	open_city.hp = 90
+	siege.spawn_unit(0, "warrior", _step(held_city.cell, Hex.NORTHEAST, 1))
+	RivalAI._open_threat(siege, 1)
+	_ok(RivalAI._attack_city_target(siege, 1) == open_city.cell, "attack city prefers the unguarded city")
+	RivalAI._close_threat()
+	siege.config.ai_threat_enabled = false
+	_ok(RivalAI._attack_city_target(siege, 1) == held_city.cell, "threat off keeps the lower-HP city")
+
+
+func _threat_log_and_determinism() -> void:
+	var log_dir := _fresh_log_dir("threat")
+	var game := _blank_setup("plains")
+	game.seed_used = 36
+	game.config.log_enabled = true
+	game.config.log_directory = log_dir
+	GameLog.directory_override = log_dir
+	game.open_log()
+	var quiet := game.spawn_unit(1, "settler", Vector2i(4, 4))
+	quiet.ap = 0
+	RivalAI.play(game, 1)
+	var events := _log_events(game.log.absolute_path)
+	var empty: Dictionary = {}
+	for event in events:
+		if str(event.get("event", "")) == "threat":
+			empty = event
+	_ok(not empty.is_empty() and (empty["sources"] as Array).is_empty() and (empty["cities"] as Array).is_empty() and (empty["units_at_risk"] as Array).is_empty(), "no visible enemy writes an empty threat line")
+	var origin := Vector2i(10, 8)
+	var warrior := game.spawn_unit(1, "warrior", origin)
+	warrior.hp = 30
+	var seat := _threat_seat(origin, origin, origin, 2, 2)
+	var archer := game.spawn_unit(0, "archer", seat)
+	_wall(game, seat)
+	var home := game.found_city(game.spawn_unit(1, "settler", Vector2i(16, 12)))
+	RivalAI.play(game, 1)
+	events = _log_events(game.log.absolute_path)
+	var threat: Dictionary = {}
+	var goal_before := false
+	var previous := ""
+	for event in events:
+		var kind := str(event.get("event", ""))
+		if kind == "threat" and int(event.get("player", -1)) == 1 and not (event["sources"] as Array).is_empty():
+			threat = event
+			goal_before = previous == "goal"
+			break
+		previous = kind
+	var source_ids: Array = []
+	if not threat.is_empty():
+		for source in threat["sources"]:
+			source_ids.append(int(source["unit_id"]))
+	var risk_ids: Array = []
+	if not threat.is_empty():
+		for risk in threat["units_at_risk"]:
+			risk_ids.append(int(risk["unit_id"]))
+	var logged_city := -1
+	if not threat.is_empty() and (threat["cities"] as Array).size() == 1:
+		logged_city = int((threat["cities"] as Array)[0]["city_id"])
+	_ok(goal_before and source_ids.has(archer.id) and risk_ids.has(warrior.id), "the threat line follows the goal and lists the visible archer and the unit at risk")
+	_ok(str(threat.get("profile", "")) == "aggressive" and logged_city == home.id, "the line names the profile and the own city")
+	RivalAI.play(game, 0)
+	var human_threat := false
+	for event in _log_events(game.log.absolute_path):
+		if str(event.get("event", "")) == "threat" and int(event.get("player", -1)) == 0:
+			human_threat = true
+	_ok(not human_threat, "the human gets no threat line")
+	var off := _blank_setup("plains")
+	off.seed_used = 37
+	off.config.ai_threat_enabled = false
+	off.config.log_enabled = true
+	off.config.log_directory = log_dir
+	off.open_log()
+	off.spawn_unit(1, "warrior", origin)
+	off.spawn_unit(0, "archer", _step(origin, Hex.EAST, 2))
+	RivalAI.play(off, 1)
+	_ok(_count_kind(_log_events(off.log.absolute_path), "threat") == 0, "threat off writes no threat line")
+	GameLog.directory_override = ""
+	var left := _threat_mirror()
+	var right := _threat_mirror()
+	RivalAI.play(left, 1)
+	RivalAI.play(right, 1)
+	_ok(_threat_fingerprint(left) == _threat_fingerprint(right), "the same state picks the same threat actions")
+
+
+func _threat_mirror() -> GameSetup:
+	var game := _blank_setup("plains")
+	game.config.ai_obeys_fog = false
+	var warrior := game.spawn_unit(1, "warrior", Vector2i(10, 8))
+	warrior.hp = 40
+	game.spawn_unit(0, "warrior", _step(Vector2i(10, 8), Hex.EAST, 2))
+	game.spawn_unit(0, "archer", _step(Vector2i(10, 8), Hex.WEST, 2))
+	return game
+
+
+func _threat_fingerprint(game: GameSetup) -> String:
+	var parts: PackedStringArray = []
+	parts.append(game.players[1].goal.goal_type)
+	parts.append(str(game.players[1].goal.target))
+	for player in game.players:
+		for unit in player.units:
+			parts.append("%d:%s:%s" % [unit.id, str(unit.cell), str(unit.hp)])
+	return "|".join(parts)
+
+
+func _threat_seat(origin: Vector2i, step: Vector2i, avoid: Vector2i, origin_dist: int, step_dist: int) -> Vector2i:
+	var origin_axial := Hex.offset_to_axial(origin)
+	var step_axial := Hex.offset_to_axial(step)
+	for q in range(-5, 6):
+		for r in range(-5, 6):
+			var axial := origin_axial + Vector2i(q, r)
+			if not Hex.in_map(axial, 28, 18):
+				continue
+			if Hex.distance(origin_axial, axial) != origin_dist:
+				continue
+			if Hex.distance(step_axial, axial) != step_dist:
+				continue
+			var cell := Hex.axial_to_offset(axial)
+			if Hex.distance(Hex.offset_to_axial(avoid), axial) <= 1:
+				continue
+			var floods := false
+			for dir in 6:
+				var neighbor := _step(cell, dir, 1)
+				if neighbor == origin or neighbor == step or neighbor == avoid:
+					floods = true
+			if floods:
+				continue
+			return cell
+	return Vector2i(-1, -1)
+
+
+func _wall(game: GameSetup, cell: Vector2i) -> void:
+	for dir in 6:
+		var neighbor := _step(cell, dir, 1)
+		if game.map.in_bounds(neighbor):
+			game.map.set_land(neighbor, "water")
 

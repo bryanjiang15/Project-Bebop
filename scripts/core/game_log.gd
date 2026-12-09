@@ -9,6 +9,7 @@ const START := "start"
 const CAST := "cast"
 const SPELL_CAP := "spell_cap"
 const GOAL := "goal"
+const THREAT := "threat"
 const END := "end"
 
 ## Tests set this to a directory before GameSetup.start. Empty uses config.
@@ -94,6 +95,22 @@ static func goal_event(turn_number: int, player_index: int, player_name: String,
 		"turns_held": turns_held,
 		"reason": reason,
 		"scores": scores,
+	}
+
+
+## One threat map for a rival play, after the goal line and before units act.
+## `sources` is visible enemy combat units. `cities` is empty when nothing is visible.
+## `units_at_risk` is own units whose current tile is in danger.
+static func threat_event(turn_number: int, player_index: int, player_name: String, profile: String, sources: Array, cities: Array, units_at_risk: Array) -> Dictionary:
+	return {
+		"event": THREAT,
+		"turn": turn_number,
+		"player": player_index,
+		"player_name": player_name,
+		"profile": profile,
+		"sources": sources,
+		"cities": cities,
+		"units_at_risk": units_at_risk,
 	}
 
 

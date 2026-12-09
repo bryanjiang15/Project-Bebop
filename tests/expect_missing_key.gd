@@ -14,6 +14,13 @@ func _init() -> void:
 		"ai.goal_score_hunt_army",
 		"ai.goal_score_defend",
 		"ai.goal_score_explore",
+		"ai.threat_enabled",
+		"ai.threat_danger_pct",
+		"ai.threat_move_penalty",
+		"ai.threat_target_hex_penalty",
+		"ai.focus_wounded_weight",
+		"ai.focus_tile_bonus",
+		"ai.focus_tile_min_missing_pct",
 	]:
 		if not required.has(path):
 			printerr("FAIL: required_paths missing %s" % path)

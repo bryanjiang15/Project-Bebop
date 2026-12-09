@@ -201,6 +201,13 @@
     "goal_score_hunt_army": 35,
     "goal_score_defend": 80,
     "goal_score_explore": 15,
+    "threat_enabled": true,
+    "threat_danger_pct": 100,
+    "threat_move_penalty": 60,
+    "threat_target_hex_penalty": 2,
+    "focus_wounded_weight": 40,
+    "focus_tile_bonus": 24,
+    "focus_tile_min_missing_pct": 30,
     "profiles": {
       "balanced": {
         "weight_found": 1.0,

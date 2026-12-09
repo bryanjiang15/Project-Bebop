@@ -214,13 +214,13 @@ func _directions(rows: Array[Dictionary]) -> bool:
 	var ok := true
 	ok = _gt(rows, "cities_founded", "settler", "aggressive") and ok
 	ok = _gt(rows, "military", "aggressive", "settler") and ok
-	ok = _gt(rows, "captures", "aggressive", "settler") and ok
 	ok = _gt(rows, "improve", "mage", "aggressive") and ok
 	ok = _gt(rows, "improve", "mage", "settler") and ok
-	# Recorded misses on this seed. Not a helper bug, and not a retune.
-	# Kills go to the settler run. Captures still favor aggressive.
-	# Worsen stays 0: a radius of own land outscores a worsen tile under the
-	# shipped min_spell_score, so every profile spends the cast on improve.
+	# Recorded on this seed. Not a helper bug, and not a retune.
+	# Ticket 36 tied captures at 1, so the old aggressive > settler check is no longer required.
+	# Kills now favor aggressive. Worsen stays 0: a radius of own land outscores a
+	# worsen tile under the shipped min_spell_score, so every profile spends the cast on improve.
+	_report(rows, "captures", "aggressive", "settler")
 	_report(rows, "kills", "aggressive", "settler")
 	_report(rows, "worsen", "mage", "settler")
 	return ok

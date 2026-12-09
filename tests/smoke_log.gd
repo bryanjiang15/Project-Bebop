@@ -112,6 +112,23 @@ func _run() -> void:
 		quit(1)
 		return
 	print("PASS goal events ", goal_events)
+	var threat_events := _SceneDriver.count_kind(events, "threat")
+	if threat_events < 1:
+		print("FAIL no threat events")
+		quit(1)
+		return
+	var threat_ok := false
+	for event in events:
+		if str(event.get("event", "")) != "threat":
+			continue
+		threat_ok = event.has("sources") and event.has("cities") and event.has("units_at_risk") and event.has("player") and event.has("profile")
+		if threat_ok:
+			break
+	if not threat_ok:
+		print("FAIL threat event is missing its fields")
+		quit(1)
+		return
+	print("PASS threat events ", threat_events)
 	if _SceneDriver.count_kind(events, "start") != 1 or human_casts != 2 or _SceneDriver.count_kind(events, "cast") < 2 or _SceneDriver.count_kind(events, "end") != 1:
 		print("FAIL events ", events.size(), " human casts ", human_casts)
 		quit(1)

@@ -172,6 +172,13 @@ var ai_goal_score_attack_city: int
 var ai_goal_score_hunt_army: int
 var ai_goal_score_defend: int
 var ai_goal_score_explore: int
+var ai_threat_enabled: bool
+var ai_threat_danger_pct: int
+var ai_threat_move_penalty: int
+var ai_threat_target_hex_penalty: int
+var ai_focus_wounded_weight: int
+var ai_focus_tile_bonus: int
+var ai_focus_tile_min_missing_pct: int
 var ai_found_radius: int
 var ai_max_unit_steps: int
 ## profile name -> field -> multiplier. The human has no entry.
@@ -505,6 +512,13 @@ static func required_paths() -> PackedStringArray:
 		"ai.goal_score_hunt_army",
 		"ai.goal_score_defend",
 		"ai.goal_score_explore",
+		"ai.threat_enabled",
+		"ai.threat_danger_pct",
+		"ai.threat_move_penalty",
+		"ai.threat_target_hex_penalty",
+		"ai.focus_wounded_weight",
+		"ai.focus_tile_bonus",
+		"ai.focus_tile_min_missing_pct",
 		"ai.rival_profiles",
 		"log.enabled",
 		"log.directory",
@@ -1012,6 +1026,13 @@ func to_dict() -> Dictionary:
 			"goal_score_hunt_army": ai_goal_score_hunt_army,
 			"goal_score_defend": ai_goal_score_defend,
 			"goal_score_explore": ai_goal_score_explore,
+			"threat_enabled": ai_threat_enabled,
+			"threat_danger_pct": ai_threat_danger_pct,
+			"threat_move_penalty": ai_threat_move_penalty,
+			"threat_target_hex_penalty": ai_threat_target_hex_penalty,
+			"focus_wounded_weight": ai_focus_wounded_weight,
+			"focus_tile_bonus": ai_focus_tile_bonus,
+			"focus_tile_min_missing_pct": ai_focus_tile_min_missing_pct,
 			"profiles": _profile_dict(),
 			"rival_profiles": _plain_strings(ai_rival_profiles),
 		},
@@ -1240,6 +1261,13 @@ func _read(data: Dictionary) -> void:
 	ai_goal_score_hunt_army = _int(data, "ai.goal_score_hunt_army")
 	ai_goal_score_defend = _int(data, "ai.goal_score_defend")
 	ai_goal_score_explore = _int(data, "ai.goal_score_explore")
+	ai_threat_enabled = _bool(data, "ai.threat_enabled")
+	ai_threat_danger_pct = _int(data, "ai.threat_danger_pct")
+	ai_threat_move_penalty = _int(data, "ai.threat_move_penalty")
+	ai_threat_target_hex_penalty = _int(data, "ai.threat_target_hex_penalty")
+	ai_focus_wounded_weight = _int(data, "ai.focus_wounded_weight")
+	ai_focus_tile_bonus = _int(data, "ai.focus_tile_bonus")
+	ai_focus_tile_min_missing_pct = _int(data, "ai.focus_tile_min_missing_pct")
 	ai_profiles = {}
 	var profile_table: Dictionary = data["ai"]["profiles"]
 	for key in profile_table.keys():
