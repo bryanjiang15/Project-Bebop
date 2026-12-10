@@ -246,6 +246,7 @@
   },
   "difficulty": {
     "default": "normal",
+    "order": ["easy", "normal", "hard"],
     "levels": {
       "easy": {
         "label": "Easy",

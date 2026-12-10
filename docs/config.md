@@ -56,11 +56,12 @@ Combatant candidates are the unit table where `combatant` is true. The fill orde
 
 ## Difficulty
 
-Ticket 37. A top-level `difficulty` table, not an `ai` weight. `difficulty.default` is a level id. `difficulty.levels` has one object per level, in the order the menu shows them. Each level requires `label`, `rival_extra_units`, and `human_extra_units`. `rival_extra_units` is placed on every non-human player. `human_extra_units` is placed on `players.human_index`. Both lists use the same unit ids as `players.starting_units`. An unknown default, a missing field, an empty label, or an unknown unit id fails the load. There is no silent level.
+Ticket 37. A top-level `difficulty` table, not an `ai` weight. `difficulty.default` is a level id. `difficulty.order` is the menu button order; Godot's JSON object key order is not stable, so the levels object is not the source of that order. `difficulty.levels` has one object per level. Each level requires `label`, `rival_extra_units`, and `human_extra_units`. `rival_extra_units` is placed on every non-human player. `human_extra_units` is placed on `players.human_index`. Both lists use the same unit ids as `players.starting_units`. An unknown default, a missing field, an empty label, an unknown unit id, or an `order` that is not exactly the defined levels fails the load. There is no silent level.
 
 | Key | Shipped value | What it is |
 | --- | --- | --- |
 | `difficulty.default` | normal | Level when the menu has not chosen one |
+| `difficulty.order` | easy, normal, hard | Menu button order; must list each level once |
 | `difficulty.levels.easy` | human settler, warrior | The human's head start. Rivals get nothing |
 | `difficulty.levels.normal` | both lists empty | Today's start |
 | `difficulty.levels.hard` | rival settler, warrior | Each rival's head start. The human gets nothing |

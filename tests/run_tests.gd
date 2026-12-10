@@ -240,13 +240,15 @@ func _test_config() -> void:
 	(unknown_profile["ai"] as Dictionary)["rival_profiles"] = ["aggressive", "nope"]
 	_ok(_error_has(GameConfig.profile_errors(unknown_profile), "unknown profile"), "an unknown profile name fails")
 	_ok(cfg.difficulty_default == "normal", "difficulty defaults to normal")
+	_ok(_string_list(cfg.difficulty_order) == "easy,normal,hard", "difficulty order is easy, normal, hard")
+	_ok(cfg.difficulty_label(cfg.difficulty_order[0]) == "Easy" and cfg.difficulty_label(cfg.difficulty_order[1]) == "Normal" and cfg.difficulty_label(cfg.difficulty_order[2]) == "Hard", "the menu lists Easy, Normal, Hard in that order")
 	_ok(_string_list(cfg.extra_units_for("easy", false)).is_empty() and _string_list(cfg.extra_units_for("easy", true)) == "settler,warrior", "easy gives the human the head start")
 	_ok(_string_list(cfg.extra_units_for("normal", false)).is_empty() and _string_list(cfg.extra_units_for("normal", true)).is_empty(), "normal adds no units")
 	_ok(_string_list(cfg.extra_units_for("hard", false)) == "settler,warrior" and _string_list(cfg.extra_units_for("hard", true)).is_empty(), "hard gives each rival the head start")
 	_ok(cfg.difficulty_select_line("hard") == "Hard: each rival starts with 1 extra settler and 1 extra warrior.", "the hard line is built from the lists")
 	_ok(cfg.difficulty_status_line("easy") == "Difficulty: Easy. You start with 1 extra settler and 1 extra warrior.", "the easy line names the human grant")
 	_ok(cfg.difficulty_status_line("normal") == "Difficulty: Normal. No extra starting units.", "normal spells out an empty grant")
-	var difficulty_paths: PackedStringArray = ["difficulty.default"]
+	var difficulty_paths: PackedStringArray = ["difficulty.default", "difficulty.order"]
 	for level_id in GameConfig.DIFFICULTY_IDS:
 		for field in GameConfig.DIFFICULTY_FIELDS:
 			difficulty_paths.append("difficulty.levels.%s.%s" % [level_id, field])
@@ -258,6 +260,12 @@ func _test_config() -> void:
 	var bad_unit: Dictionary = raw.duplicate(true)
 	(((bad_unit["difficulty"] as Dictionary)["levels"] as Dictionary)["hard"] as Dictionary)["rival_extra_units"] = ["dragon"]
 	_ok(_error_has(GameConfig.difficulty_errors(bad_unit), "unknown unit"), "an unknown extra unit id fails")
+	var bad_order: Dictionary = raw.duplicate(true)
+	(bad_order["difficulty"] as Dictionary)["order"] = ["easy", "hard"]
+	_ok(_error_has(GameConfig.difficulty_errors(bad_order), "exactly the defined levels"), "a short difficulty.order fails")
+	var unknown_order: Dictionary = raw.duplicate(true)
+	(unknown_order["difficulty"] as Dictionary)["order"] = ["easy", "normal", "nope"]
+	_ok(_error_has(GameConfig.difficulty_errors(unknown_order), "unknown level"), "an unknown difficulty.order id fails")
 	_ok(GameConfig.difficulty_errors(raw).is_empty(), "the shipped difficulty table validates")
 	_ok(cfg.ai_enabled and cfg.ai_military_target == 3 and cfg.ai_explore_radius == 4, "ai defaults")
 	_ok(cfg.ai_profile_name(0).is_empty() and cfg.ai_profile_name(1) == "aggressive" and cfg.ai_profile_name(2) == "settler", "shipped rivals are aggressive then settler")
@@ -470,7 +478,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
 		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore", "ai.threat_enabled", "ai.threat_danger_pct", "ai.threat_move_penalty", "ai.threat_target_hex_penalty", "ai.focus_wounded_weight", "ai.focus_tile_bonus", "ai.focus_tile_min_missing_pct"],
 		"AI personalities": _personality_paths(),
-		"Difficulty": ["difficulty.default", "difficulty.levels.easy.label", "difficulty.levels.easy.rival_extra_units", "difficulty.levels.easy.human_extra_units", "difficulty.levels.normal.label", "difficulty.levels.normal.rival_extra_units", "difficulty.levels.normal.human_extra_units", "difficulty.levels.hard.label", "difficulty.levels.hard.rival_extra_units", "difficulty.levels.hard.human_extra_units"],
+		"Difficulty": ["difficulty.default", "difficulty.order", "difficulty.levels.easy.label", "difficulty.levels.easy.rival_extra_units", "difficulty.levels.easy.human_extra_units", "difficulty.levels.normal.label", "difficulty.levels.normal.rival_extra_units", "difficulty.levels.normal.human_extra_units", "difficulty.levels.hard.label", "difficulty.levels.hard.rival_extra_units", "difficulty.levels.hard.human_extra_units"],
 	}
 
 

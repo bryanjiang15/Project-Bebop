@@ -31,7 +31,7 @@ const DAMAGE_ABILITY_IDS: PackedStringArray = ["strike", "shoot", "shield_bash",
 ## from the reference plus balanced, the 1.0 identity.
 const AI_PROFILE_IDS: PackedStringArray = ["balanced", "aggressive", "settler", "mage"]
 const AI_PROFILE_FIELDS: PackedStringArray = ["weight_found", "weight_capture", "weight_improve", "weight_worsen", "weight_explore", "military_target"]
-## Shipped difficulty ids. The menu shows them in file order, not this order.
+## Shipped difficulty ids. The menu uses difficulty.order, not Dictionary key order.
 const DIFFICULTY_IDS: PackedStringArray = ["easy", "normal", "hard"]
 const DIFFICULTY_FIELDS: PackedStringArray = ["label", "rival_extra_units", "human_extra_units"]
 
@@ -539,6 +539,7 @@ static func required_paths() -> PackedStringArray:
 		for field in AI_PROFILE_FIELDS:
 			paths.append("ai.profiles.%s.%s" % [profile_id, field])
 	paths.append("difficulty.default")
+	paths.append("difficulty.order")
 	for level_id in DIFFICULTY_IDS:
 		for field in DIFFICULTY_FIELDS:
 			paths.append("difficulty.levels.%s.%s" % [level_id, field])
@@ -705,6 +706,7 @@ func _difficulty_dict() -> Dictionary:
 		}
 	return {
 		"default": difficulty_default,
+		"order": _plain_strings(difficulty_order),
 		"levels": levels,
 	}
 
@@ -822,8 +824,9 @@ static func profile_errors(data: Dictionary) -> PackedStringArray:
 	return errors
 
 
-## Unknown default, a level missing a field, an empty label, or a unit id
-## that is not in the unit table. Missing shipped keys are reported by missing_paths first.
+## Unknown default, a bad order list, a level missing a field, an empty label,
+## or a unit id that is not in the unit table. Missing shipped keys are reported
+## by missing_paths first.
 static func difficulty_errors(data: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
 	if not data.has("difficulty") or not (data["difficulty"] is Dictionary):
@@ -858,6 +861,25 @@ static func difficulty_errors(data: Dictionary) -> PackedStringArray:
 			for item in listed:
 				if not (item is String) or not known.has(str(item)):
 					errors.append("game_config.json %s.%s names an unknown unit: %s" % [prefix, field, str(item)])
+	if block.has("order"):
+		if not (block["order"] is Array):
+			errors.append("game_config.json difficulty.order must list exactly the defined levels")
+		else:
+			var order: Array = block["order"]
+			var seen := {}
+			if order.size() != levels.size():
+				errors.append("game_config.json difficulty.order must list exactly the defined levels")
+			for item in order:
+				if not (item is String) or str(item).is_empty() or not levels.has(item):
+					errors.append("game_config.json difficulty.order names an unknown level: %s" % str(item))
+					continue
+				var level_id := str(item)
+				if seen.has(level_id):
+					errors.append("game_config.json difficulty.order lists %s more than once" % level_id)
+				seen[level_id] = true
+			for key in levels.keys():
+				if not seen.has(str(key)):
+					errors.append("game_config.json difficulty.order is missing level: %s" % str(key))
 	if block.has("default"):
 		var named := str(block["default"])
 		if not (block["default"] is String) or not levels.has(block["default"]):
@@ -1424,15 +1446,12 @@ func _read(data: Dictionary) -> void:
 		ai_profiles[profile_name] = weights
 	ai_rival_profiles = _strings(data, "ai.rival_profiles")
 	difficulty_default = _string(data, "difficulty.default")
-	difficulty_order = PackedStringArray()
+	difficulty_order = _strings(data, "difficulty.order")
 	difficulty_labels = {}
 	difficulty_rival_units = {}
 	difficulty_human_units = {}
-	var level_table: Dictionary = data["difficulty"]["levels"]
-	for key in level_table.keys():
-		var level_id := str(key)
+	for level_id in difficulty_order:
 		var prefix := "difficulty.levels." + level_id
-		difficulty_order.append(level_id)
 		difficulty_labels[level_id] = _string(data, prefix + ".label")
 		difficulty_rival_units[level_id] = _strings(data, prefix + ".rival_extra_units")
 		difficulty_human_units[level_id] = _strings(data, prefix + ".human_extra_units")
