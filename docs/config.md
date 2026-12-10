@@ -76,6 +76,15 @@ The grant sentence is built from those lists. The empty-list and human wording i
 
 when `spells.max_casts_cities_per_step` is not 0. A 0 step leaves a flat `spells.max_casts_base` and does not apply the limit. Shipped values are base 1, step 3, limit 2. Cities is the count that player owns right now.
 
+## Event camera
+
+Both keys are required. A missing path fails the load the same way as any other key. `camera.event_focus_pan_sec` and the one-by-one order are D1 and D2 in `docs/agreed_defaults.md`. There is no on/off key.
+
+| Key | Shipped value | What it is |
+| --- | --- | --- |
+| `camera.event_focus_linger_sec` | 1.5 | Hold on an event after the pan arrives |
+| `camera.event_focus_pan_sec` | 0.3 | Pan to each event, and the pan back |
+
 ## Not a key
 
 These stay in code:
