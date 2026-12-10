@@ -30,10 +30,10 @@ Every line is one JSON object. `event` is `start`, `cast`, `spell_cap`, `goal`, 
 `start`:
 
 ```json
-{"event":"start","timestamp":"2026-10-31T16:03:45","seed":12345,"map":{"width":28,"height":18},"turn_limit":50,"players":[{"index":0,"name":"You","color":"#3D7EDB","human":true,"profile":""},{"index":1,"name":"Rival 2","color":"#D94A3D","human":false,"profile":"aggressive"},{"index":2,"name":"Rival 3","color":"#E2A23A","human":false,"profile":"settler"}],"score":{"per_tile":1,"per_city":10,"per_population":3}}
+{"event":"start","timestamp":"2026-10-31T16:03:45","seed":12345,"map":{"width":28,"height":18},"turn_limit":50,"difficulty":"normal","players":[{"index":0,"name":"You","color":"#3D7EDB","human":true,"profile":"","extra_units":[]},{"index":1,"name":"Rival 2","color":"#D94A3D","human":false,"profile":"aggressive","extra_units":[]},{"index":2,"name":"Rival 3","color":"#E2A23A","human":false,"profile":"settler","extra_units":[]}],"score":{"per_tile":1,"per_city":10,"per_population":3}}
 ```
 
-`timestamp` is local ISO-8601. `score` is the config weights, not a player's points. `players` is in index order. `profile` is that rival's `ai.rival_profiles` name. The human's profile is an empty string.
+`timestamp` is local ISO-8601. `score` is the config weights, not a player's points. `players` is in index order. `profile` is that rival's `ai.rival_profiles` name. The human's profile is an empty string. `difficulty` is the level id this match started with (`easy`, `normal`, or `hard`). `extra_units` is the extra types actually placed for that player, in placement order. Normal is an empty list. Base units are not repeated here. A type the level lists but the map could not place is left out, and the game prints a warning. There is no separate skip event.
 
 `cast` (one per successful cast, any player; rejected casts are omitted):
 

@@ -33,6 +33,9 @@ var turn: int
 var rows: Array[Row] = []
 ## Absolute path of this game's log. Empty when logging is off or the file could not be opened.
 var log_path: String = ""
+## Level id and the grant line copied when the match ends. The end screen reads these.
+var difficulty_id: String = ""
+var difficulty_line: String = ""
 
 
 static func player_name(index: int, human_index: int) -> String:

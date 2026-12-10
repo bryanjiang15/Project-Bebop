@@ -318,10 +318,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -280.0
-offset_top = -180.0
-offset_right = 280.0
-offset_bottom = 180.0
+offset_left = -480.0
+offset_top = -240.0
+offset_right = 480.0
+offset_bottom = 240.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
@@ -336,6 +336,15 @@ theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
 theme_override_font_sizes/font_size = 44
 text = "Menu"
 horizontal_alignment = 1
+
+[node name="DifficultyLabel" type="Label" parent="UI/InGameMenu/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
+theme_override_font_sizes/font_size = 28
+text = "Difficulty"
+horizontal_alignment = 1
+autowrap_mode = 2
 
 [node name="RestartButton" parent="UI/InGameMenu/Column" instance=ExtResource("3_button")]
 unique_name_in_owner = true

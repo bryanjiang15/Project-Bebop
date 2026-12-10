@@ -54,6 +54,19 @@ Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multi
 
 Combatant candidates are the unit table where `combatant` is true. The fill order is warrior, then archer, then scout, then any other combatant. Building candidates are `CityRules.BUILDING_IDS`. The placement order is granary, then lumber mill, then mana well. Those two orders are the policy. They are not a second copy of the unit or building stats.
 
+## Difficulty
+
+Ticket 37. A top-level `difficulty` table, not an `ai` weight. `difficulty.default` is a level id. `difficulty.levels` has one object per level, in the order the menu shows them. Each level requires `label`, `rival_extra_units`, and `human_extra_units`. `rival_extra_units` is placed on every non-human player. `human_extra_units` is placed on `players.human_index`. Both lists use the same unit ids as `players.starting_units`. An unknown default, a missing field, an empty label, or an unknown unit id fails the load. There is no silent level.
+
+| Key | Shipped value | What it is |
+| --- | --- | --- |
+| `difficulty.default` | normal | Level when the menu has not chosen one |
+| `difficulty.levels.easy` | human settler, warrior | The human's head start. Rivals get nothing |
+| `difficulty.levels.normal` | both lists empty | Today's start |
+| `difficulty.levels.hard` | rival settler, warrior | Each rival's head start. The human gets nothing |
+
+The grant sentence is built from those lists. The empty-list and human wording is D1 in `docs/agreed_defaults.md`. It is not its own key.
+
 ## Spell cap
 
 `spells.casts_per_turn` is gone. The cap is `GameSetup.max_casts` and nowhere else:
@@ -75,6 +88,7 @@ These stay in code:
 - The "at least 1 AP" gate on Found and Fortify. Each ability already has `abilities.<id>.ap_cost`. There is no second global minimum.
 - One hex past `city.border_max_radius` in the AI's "near my city" spell check. That is the rule, not its own key.
 - Sentinel distances, the six hex directions, and the production-loop guard.
+- The difficulty grant sentence. The unit lists are keys. The empty-list and human wording is D1 in `docs/agreed_defaults.md`.
 
 ## Two volcanic numbers
 

@@ -114,6 +114,7 @@ var _leaving: bool = false
 @onready var _tooltip: Label = %Tooltip
 @onready var _tooltip_panel: PanelContainer = %TooltipPanel
 @onready var _menu: PanelContainer = %InGameMenu
+@onready var _difficulty_label: Label = %DifficultyLabel
 @onready var _selection_title: Label = %SelectionTitle
 @onready var _selection_detail: Label = %SelectionDetail
 @onready var _volcanic_label: Label = %VolcanicWarning
@@ -154,6 +155,7 @@ func _ready() -> void:
 	setup = GameSetup.start(_config)
 	if setup == null:
 		return
+	_difficulty_label.text = _config.difficulty_status_line(setup.difficulty_id)
 	_frame_on_human()
 	_tooltip_panel.visible = false
 	_menu.visible = false

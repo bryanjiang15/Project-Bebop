@@ -244,6 +244,26 @@
     },
     "rival_profiles": ["aggressive", "settler"]
   },
+  "difficulty": {
+    "default": "normal",
+    "levels": {
+      "easy": {
+        "label": "Easy",
+        "rival_extra_units": [],
+        "human_extra_units": ["settler", "warrior"]
+      },
+      "normal": {
+        "label": "Normal",
+        "rival_extra_units": [],
+        "human_extra_units": []
+      },
+      "hard": {
+        "label": "Hard",
+        "rival_extra_units": ["settler", "warrior"],
+        "human_extra_units": []
+      }
+    }
+  },
   "log": {
     "enabled": true,
     "directory": "user://logs"

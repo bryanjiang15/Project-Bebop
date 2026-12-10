@@ -85,6 +85,16 @@ The map is rebuilt after a successful found, move, or ability, before the next a
 
 `tests/focus_fire.gd` counts, on seed 16016 for 40 turns, how often two or more units of one AI player hit the same enemy in one turn, and how many units are removed. It is a measurement, not a CI gate, and it does not retune the seven keys. The command and the counts are in the ticket 36 PR.
 
+## Difficulty (ticket 37)
+
+Easy, Normal, and Hard are one global level. Normal is the start this file describes. Hard places one extra settler and one extra warrior on each rival after every player's base units. Easy places that same pair on the human and nothing extra on the rivals. The extra settler founds through `can_found` and `found_city`. The city is an ordinary city: it counts for the spell cap, the score, conquest, and Expand. The level does not change yields, costs, fog, AP, volcanic damage, `ai.military_target`, profile multipliers, goal scores, or the threat map. A rival that already has two cities still queues a settler only while it owns exactly one, so the head start is an earlier second city. Q10, the ticket 36 exemptions for a step that is no more dangerous than the current tile and for a Defend follower stepping onto or next to its city, is unchanged.
+
+The main menu, above New Game, lists the levels in file order and a line built from the config lists. It starts on `difficulty.default` (`normal`). The choice is `GameSetup.chosen_difficulty`. It is not written to disk, so a new launch opens on Normal. Restart reads it again. Changing it does not rewrite a match already started. The Esc menu and the Victory and Defeat screens show `Difficulty: <label>. <grant>`. The log `start` line carries the level id and, on each player, `extra_units` for the types that were actually placed.
+
+An extra unit that cannot find a free passable non-volcanic tile is skipped with a warning. The base start still fails the map and retries. The same seed and the same level place the same units.
+
+`tests/difficulty_compare.gd` plays seed 16016 for 40 turns at each level. The human founds every settler that can found at the start, then does not act. It prints rival city counts, the turn of each second city, and units removed or captured away. Those counts are not a gate and the keys are not retuned. The command is `godot --headless --path . --script res://tests/difficulty_compare.gd`.
+
 ## Fog (D4)
 
 `fog.ai_obeys_fog` true, the shipped value, limits units, cities, and spell targets to what that player can see or has already revealed. The AI may walk toward unrevealed tiles inside the explore radius. False lets goals use the whole map. Attacks and casts still go through core, so an unseen unit and an unrevealed spell target are still rejected.

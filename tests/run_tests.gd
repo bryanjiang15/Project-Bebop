@@ -42,6 +42,7 @@ func _init() -> void:
 	_test_game_log()
 	_test_soak_invariants()
 	_test_rival_ai()
+	_test_difficulty()
 	print("\nPassed: %d  Failed: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -238,6 +239,26 @@ func _test_config() -> void:
 	var unknown_profile: Dictionary = raw.duplicate(true)
 	(unknown_profile["ai"] as Dictionary)["rival_profiles"] = ["aggressive", "nope"]
 	_ok(_error_has(GameConfig.profile_errors(unknown_profile), "unknown profile"), "an unknown profile name fails")
+	_ok(cfg.difficulty_default == "normal", "difficulty defaults to normal")
+	_ok(_string_list(cfg.extra_units_for("easy", false)).is_empty() and _string_list(cfg.extra_units_for("easy", true)) == "settler,warrior", "easy gives the human the head start")
+	_ok(_string_list(cfg.extra_units_for("normal", false)).is_empty() and _string_list(cfg.extra_units_for("normal", true)).is_empty(), "normal adds no units")
+	_ok(_string_list(cfg.extra_units_for("hard", false)) == "settler,warrior" and _string_list(cfg.extra_units_for("hard", true)).is_empty(), "hard gives each rival the head start")
+	_ok(cfg.difficulty_select_line("hard") == "Hard: each rival starts with 1 extra settler and 1 extra warrior.", "the hard line is built from the lists")
+	_ok(cfg.difficulty_status_line("easy") == "Difficulty: Easy. You start with 1 extra settler and 1 extra warrior.", "the easy line names the human grant")
+	_ok(cfg.difficulty_status_line("normal") == "Difficulty: Normal. No extra starting units.", "normal spells out an empty grant")
+	var difficulty_paths: PackedStringArray = ["difficulty.default"]
+	for level_id in GameConfig.DIFFICULTY_IDS:
+		for field in GameConfig.DIFFICULTY_FIELDS:
+			difficulty_paths.append("difficulty.levels.%s.%s" % [level_id, field])
+	for path in difficulty_paths:
+		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
+	var bad_default: Dictionary = raw.duplicate(true)
+	(bad_default["difficulty"] as Dictionary)["default"] = "nope"
+	_ok(_error_has(GameConfig.difficulty_errors(bad_default), "not a level"), "an unknown difficulty default fails")
+	var bad_unit: Dictionary = raw.duplicate(true)
+	(((bad_unit["difficulty"] as Dictionary)["levels"] as Dictionary)["hard"] as Dictionary)["rival_extra_units"] = ["dragon"]
+	_ok(_error_has(GameConfig.difficulty_errors(bad_unit), "unknown unit"), "an unknown extra unit id fails")
+	_ok(GameConfig.difficulty_errors(raw).is_empty(), "the shipped difficulty table validates")
 	_ok(cfg.ai_enabled and cfg.ai_military_target == 3 and cfg.ai_explore_radius == 4, "ai defaults")
 	_ok(cfg.ai_profile_name(0).is_empty() and cfg.ai_profile_name(1) == "aggressive" and cfg.ai_profile_name(2) == "settler", "shipped rivals are aggressive then settler")
 	var ability_keys: PackedStringArray = [
@@ -449,6 +470,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
 		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore", "ai.threat_enabled", "ai.threat_danger_pct", "ai.threat_move_penalty", "ai.threat_target_hex_penalty", "ai.focus_wounded_weight", "ai.focus_tile_bonus", "ai.focus_tile_min_missing_pct"],
 		"AI personalities": _personality_paths(),
+		"Difficulty": ["difficulty.default", "difficulty.levels.easy.label", "difficulty.levels.easy.rival_extra_units", "difficulty.levels.easy.human_extra_units", "difficulty.levels.normal.label", "difficulty.levels.normal.rival_extra_units", "difficulty.levels.normal.human_extra_units", "difficulty.levels.hard.label", "difficulty.levels.hard.rival_extra_units", "difficulty.levels.hard.human_extra_units"],
 	}
 
 
@@ -3747,6 +3769,14 @@ func _test_game_log() -> void:
 		if int(logged["index"]) != player.index or str(logged["name"]) != expected_name or str(logged["color"]) != player.color or bool(logged["human"]) != player.human or str(logged["profile"]) != expected_profile:
 			players_ok = false
 	_ok(players_ok, "player index, name, color, human flag, and profile match the game")
+	_ok(str(start_event.get("difficulty", "")) == "normal", "a start with no choice logs normal")
+	var extras_ok := true
+	for i in start_players.size():
+		var extra_logged: Dictionary = start_players[i]
+		var listed: Variant = extra_logged.get("extra_units", null)
+		if not (listed is Array) or (listed as Array).size() != 0:
+			extras_ok = false
+	_ok(extras_ok, "normal logs no extra units")
 	var again := GameSetup.start_with_seed(started_cfg, 12345)
 	_ok(again != null and again.log.absolute_path != started.log.absolute_path, "a second New Game opens a new file")
 	_ok(_jsonl_files(start_dir).size() == 2, "both games have a file")
@@ -5096,4 +5126,178 @@ func _wall(game: GameSetup, cell: Vector2i) -> void:
 		var neighbor := _step(cell, dir, 1)
 		if game.map.in_bounds(neighbor):
 			game.map.set_land(neighbor, "water")
+
+
+func _test_difficulty() -> void:
+	print("[difficulty]")
+	GameSetup.chosen_difficulty = ""
+	var cfg: GameConfig = GameConfig.load_file()
+	cfg.log_enabled = false
+	var normal := GameSetup.start_with_seed(cfg, 12345)
+	var repeated := GameSetup.start_with_seed(cfg, 12345)
+	var explicit_normal := GameSetup.start_with_seed(cfg, 12345, "normal")
+	var easy := GameSetup.start_with_seed(cfg, 12345, "easy")
+	var hard := GameSetup.start_with_seed(cfg, 12345, "hard")
+	_ok(normal != null and repeated != null and explicit_normal != null and easy != null and hard != null, "all three levels start")
+	if normal == null or repeated == null or explicit_normal == null or easy == null or hard == null:
+		GameSetup.chosen_difficulty = ""
+		return
+	_ok(normal.difficulty_id == "normal" and explicit_normal.difficulty_id == "normal", "an omitted choice is normal")
+	_ok(_same_setup(normal, repeated) and _same_setup(normal, explicit_normal), "normal repeats the seed and matches an explicit normal")
+	_ok(_base_roster(normal), "normal is the base settler and warrior only")
+	_ok(_base_signature(normal) == _base_signature(easy) and _base_signature(normal) == _base_signature(hard), "base unit ids and cells do not change with the level")
+	_ok(normal.map.lands == easy.map.lands and normal.map.lands == hard.map.lands, "the map does not change with the level")
+	_ok(_type_line(easy, 0) == "settler,warrior,settler,warrior" and _type_line(easy, 1) == "settler,warrior" and _type_line(easy, 2) == "settler,warrior", "easy adds one settler and one warrior to the human")
+	_ok(_type_line(hard, 0) == "settler,warrior" and _type_line(hard, 1) == "settler,warrior,settler,warrior" and _type_line(hard, 2) == "settler,warrior,settler,warrior", "hard adds one settler and one warrior to each rival")
+	var rule_hard := _rules_match(GameSetup.start_with_seed(cfg, 12345, "normal"), GameSetup.start_with_seed(cfg, 12345, "hard"))
+	var rule_easy := _rules_match(GameSetup.start_with_seed(cfg, 12345, "normal"), GameSetup.start_with_seed(cfg, 12345, "easy"))
+	_ok(rule_hard and rule_easy, "yields, reach, fog, AP, and volcanic damage do not change with the level")
+	var military_same := normal.config.ai_military_target == hard.config.ai_military_target and normal.config.ai_effective(1, "military_target") == hard.config.ai_effective(1, "military_target")
+	_ok(military_same, "difficulty does not change the military target")
+
+	var log_dir := _fresh_log_dir("difficulty")
+	GameLog.directory_override = log_dir
+	var logged_cfg: GameConfig = GameConfig.load_file()
+	logged_cfg.log_enabled = true
+	logged_cfg.log_directory = log_dir
+	var logged := GameSetup.start_with_seed(logged_cfg, 12345, "hard")
+	_ok(logged != null and logged.log != null and logged.log.active, "hard opens a log")
+	if logged == null or logged.log == null or not logged.log.active:
+		GameLog.directory_override = ""
+		GameSetup.chosen_difficulty = ""
+		return
+	var events := _log_events(logged.log.absolute_path)
+	var start_event: Dictionary = events[0]
+	var logged_players: Array = start_event["players"]
+	var logged_line := _extra_line(logged_players[1]) == "settler,warrior" and _extra_line(logged_players[2]) == "settler,warrior" and _extra_line(logged_players[0]).is_empty()
+	_ok(str(start_event.get("difficulty", "")) == "hard" and logged_line, "the start line records hard and the units that were placed")
+	var extra := _nth_of(logged, 1, "settler", 1)
+	logged.config.max_casts_cities_per_step = 1
+	var cap_before := logged.max_casts(1)
+	var reason := logged.can_found(extra)
+	var city := logged.found_city(extra)
+	var cap_after := logged.max_casts(1)
+	_ok(reason.is_empty() and city != null, "the extra settler founds (%s)" % reason)
+	_ok(city != null and city.population == 1 and city.radius == logged.config.border_start_radius and city.hp == logged.config.city_hp, "the extra city is an ordinary city")
+	_ok(cap_before == 1 and cap_after == 2, "that city counts toward the spell cap")
+	var scored := city != null and logged.score(1) == ScoreRules.total(logged.config, logged.tile_count(1), logged.city_count(1), logged.population_total(1)) and logged.city_count(1) == 1
+	_ok(scored, "that city counts toward the score")
+	GameLog.directory_override = ""
+
+	GameSetup.chosen_difficulty = "hard"
+	var held := GameSetup.start_with_seed(cfg, 12345)
+	var restarted := GameSetup.start_with_seed(cfg, 12345)
+	GameSetup.chosen_difficulty = "easy"
+	var changed := GameSetup.start_with_seed(cfg, 12345)
+	var locked := held != null and restarted != null and changed != null and held.difficulty_id == "hard" and restarted.difficulty_id == "hard" and changed.difficulty_id == "easy"
+	_ok(locked, "restart keeps the level and a later choice does not rewrite a match already started")
+	GameSetup.chosen_difficulty = ""
+
+
+func _base_roster(game: GameSetup) -> bool:
+	for player in game.players:
+		if player.units.size() != game.config.starting_units.size():
+			return false
+		for i in player.units.size():
+			if player.units[i].unit_type != game.config.starting_units[i]:
+				return false
+	return true
+
+
+func _base_signature(game: GameSetup) -> String:
+	var keep := game.config.starting_units.size()
+	var parts: PackedStringArray = []
+	for player in game.players:
+		var count := 0
+		for unit in player.units:
+			if count >= keep:
+				break
+			parts.append("%d:%d:%s:%d,%d" % [player.index, unit.id, unit.unit_type, unit.cell.x, unit.cell.y])
+			count += 1
+	return "|".join(parts)
+
+
+func _type_line(game: GameSetup, player: int) -> String:
+	var parts: PackedStringArray = []
+	for unit in game.players[player].units:
+		parts.append(unit.unit_type)
+	return ",".join(parts)
+
+
+func _nth_of(game: GameSetup, player: int, unit_type: String, nth: int) -> PlayerState.UnitState:
+	var seen := 0
+	for unit in game.players[player].units:
+		if unit.unit_type != unit_type:
+			continue
+		if seen == nth:
+			return unit
+		seen += 1
+	return null
+
+
+func _extra_line(row: Variant) -> String:
+	if not (row is Dictionary):
+		return "bad"
+	var listed: Variant = (row as Dictionary).get("extra_units", null)
+	if not (listed is Array):
+		return "bad"
+	var parts: PackedStringArray = []
+	for item in listed:
+		parts.append(str(item))
+	return ",".join(parts)
+
+
+## Same land, same human yields after founding the base settler, same human
+## reach and fog, same AP and volcanic damage. The human roster matches on
+## normal and hard, so those two are the rule check. Easy adds human units,
+## so only the shared rules are compared.
+func _rules_match(left: GameSetup, right: GameSetup) -> bool:
+	if left.config.volcanic_damage != right.config.volcanic_damage:
+		return false
+	if left.config.unit("warrior").ap != right.config.unit("warrior").ap:
+		return false
+	if left.config.unit("warrior").attack != right.config.unit("warrior").attack:
+		return false
+	var left_warrior := _nth_of(left, left.human_index, "warrior", 0)
+	var right_warrior := _nth_of(right, right.human_index, "warrior", 0)
+	if left_warrior == null or right_warrior == null:
+		return false
+	if left_warrior.ap != right_warrior.ap or left_warrior.hp != right_warrior.hp:
+		return false
+	if left.difficulty_id != "easy" and right.difficulty_id != "easy":
+		if not _reach_same(left, left_warrior, right, right_warrior):
+			return false
+		if not _fog_same(left, right, left.human_index):
+			return false
+	var left_settler := _nth_of(left, left.human_index, "settler", 0)
+	var right_settler := _nth_of(right, right.human_index, "settler", 0)
+	if left_settler == null or right_settler == null or left_settler.cell != right_settler.cell:
+		return false
+	var left_city := left.found_city(left_settler)
+	var right_city := right.found_city(right_settler)
+	if left_city == null or right_city == null:
+		return false
+	var left_yields := left.city_yields(left_city)
+	var right_yields := right.city_yields(right_city)
+	return int(left_yields["food"]) == int(right_yields["food"]) and int(left_yields["production"]) == int(right_yields["production"]) and int(left_yields["mana"]) == int(right_yields["mana"])
+
+
+func _reach_same(left: GameSetup, left_unit: PlayerState.UnitState, right: GameSetup, right_unit: PlayerState.UnitState) -> bool:
+	var a := left.reachable_tiles(left_unit)
+	var b := right.reachable_tiles(right_unit)
+	if a.size() != b.size():
+		return false
+	for key in a.keys():
+		if not b.has(key) or int(a[key]) != int(b[key]):
+			return false
+	return true
+
+
+func _fog_same(left: GameSetup, right: GameSetup, player: int) -> bool:
+	for row in left.map.height:
+		for col in left.map.width:
+			var cell := Vector2i(col, row)
+			if left.fog.sight(player, cell) != right.fog.sight(player, cell):
+				return false
+	return true
 
