@@ -71,14 +71,24 @@ var _spell_notice_turn: int = -1
 var _resolving_turn: bool = false
 ## True after a player was just marked eliminated, until the outcome is judged.
 var _eliminated_now: bool = false
+## Menu choice. Empty until the main menu sets it. Not written to disk.
+## A new process starts empty, so the game opens on difficulty.default.
+static var chosen_difficulty: String = ""
+## Level this match started with. Changing the static does not rewrite it.
+var difficulty_id: String = ""
+## Extra unit types actually placed, one list per player index. Empty on Normal.
+var extra_units: Array = []
 
 
-static func start(cfg: GameConfig) -> GameSetup:
-	return start_with_seed(cfg, cfg.map_seed)
+static func start(cfg: GameConfig, difficulty_id: String = "") -> GameSetup:
+	return start_with_seed(cfg, cfg.map_seed, difficulty_id)
 
 
-static func start_with_seed(cfg: GameConfig, seed_value: int) -> GameSetup:
+static func start_with_seed(cfg: GameConfig, seed_value: int, difficulty_id: String = "") -> GameSetup:
 	MatchResult.latest = null
+	var level := _resolve_difficulty(cfg, difficulty_id)
+	if level.is_empty():
+		return null
 	var base := seed_value
 	if base == 0:
 		base = _random_seed()
@@ -89,7 +99,7 @@ static func start_with_seed(cfg: GameConfig, seed_value: int) -> GameSetup:
 		var starts := _place_starts(cfg, map, candidate)
 		if starts.size() != cfg.player_count:
 			continue
-		setup = _assemble(cfg, map, starts, candidate)
+		setup = _assemble(cfg, map, starts, candidate, level)
 		break
 	if setup == null:
 		push_error("no fair starts after %d maps from seed %d" % [cfg.generation_attempts, base])
@@ -115,16 +125,40 @@ func open_log() -> void:
 			"color": player.color,
 			"human": player.human,
 			"profile": config.ai_profile_name(player.index),
+			"extra_units": _placed_extra(player.index),
 		})
 	var width := 0
 	var height := 0
 	if map != null:
 		width = map.width
 		height = map.height
-	log.append(GameLog.start_event(seed_used, width, height, config.turn_limit, roster, config.score_per_tile, config.score_per_city, config.score_per_population, GameLog.timestamp()))
+	log.append(GameLog.start_event(seed_used, width, height, config.turn_limit, roster, config.score_per_tile, config.score_per_city, config.score_per_population, difficulty_id, GameLog.timestamp()))
 
 
-static func _assemble(cfg: GameConfig, map: MapState, starts: Array[Vector2i], seed_value: int) -> GameSetup:
+## An omitted id uses the menu static, then difficulty.default.
+## An unknown id does not start a game.
+static func _resolve_difficulty(cfg: GameConfig, difficulty_id: String) -> String:
+	var level := difficulty_id
+	if level.is_empty():
+		level = chosen_difficulty
+	if level.is_empty() and cfg != null:
+		level = cfg.difficulty_default
+	if cfg == null or not cfg.has_difficulty(level):
+		push_error("unknown difficulty: %s" % level)
+		return ""
+	return level
+
+
+func _placed_extra(player_index: int) -> Array:
+	var listed: Array = []
+	if player_index < 0 or player_index >= extra_units.size():
+		return listed
+	for unit_type in extra_units[player_index]:
+		listed.append(str(unit_type))
+	return listed
+
+
+static func _assemble(cfg: GameConfig, map: MapState, starts: Array[Vector2i], seed_value: int, level: String) -> GameSetup:
 	var setup := GameSetup.new()
 	setup.config = cfg
 	setup.seed_used = seed_value
@@ -140,13 +174,26 @@ static func _assemble(cfg: GameConfig, map: MapState, starts: Array[Vector2i], s
 		setup.players.append(player)
 	setup.fog = FogState.new()
 	setup.fog.resize(map.width, map.height, cfg.player_count)
+	setup.difficulty_id = level
 	for index in cfg.player_count:
+		setup.extra_units.append(PackedStringArray())
 		var anchor := starts[index]
 		for unit_type in cfg.starting_units:
 			var cell := setup._open_start_cell(index, unit_type, anchor)
 			if cell == NO_CELL or setup.spawn_unit(index, unit_type, cell) == null:
 				push_error("starting %s could not be placed for player %d" % [unit_type, index])
 				return null
+	# Base units are already placed, so their ids and cells do not depend on the level.
+	for index in cfg.player_count:
+		var anchor := starts[index]
+		var placed := PackedStringArray()
+		for unit_type in cfg.extra_units_for(level, index == cfg.human_index):
+			var cell := setup._open_start_cell(index, unit_type, anchor)
+			if cell == NO_CELL or setup.spawn_unit(index, unit_type, cell) == null:
+				push_warning("extra %s could not be placed for player %d" % [unit_type, index])
+				continue
+			placed.append(unit_type)
+		setup.extra_units[index] = placed
 	return setup
 
 
@@ -1395,6 +1442,9 @@ func _finish(human_won: bool, ending: String) -> void:
 		outcome.rows.append(row)
 	if log != null:
 		outcome.log_path = log.absolute_path
+	outcome.difficulty_id = difficulty_id
+	if config != null and config.has_difficulty(difficulty_id):
+		outcome.difficulty_line = config.difficulty_status_line(difficulty_id)
 	result = outcome
 	MatchResult.latest = outcome
 	if log != null and log.active:

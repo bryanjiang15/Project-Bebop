@@ -24,6 +24,11 @@ func _run() -> void:
 	var menu := await _wait_for("res://scripts/view/main_menu.gd")
 	if menu == null:
 		return
+	var menu_line := (menu.get_node("%DifficultyDescription") as Label).text
+	if menu_line != "Normal: no extra starting units.":
+		print("FAIL menu difficulty '", menu_line, "'")
+		quit(1)
+		return
 	(menu.get_node("%NewGameButton") as Button).pressed.emit()
 	var game := await _wait_for("res://scripts/view/game_view.gd")
 	if game == null:
@@ -31,6 +36,11 @@ func _run() -> void:
 	var setup := game.get("setup") as GameSetup
 	if setup == null or setup.log == null or not setup.log.active:
 		print("FAIL log did not open")
+		quit(1)
+		return
+	var menu_difficulty := (game.get_node("%DifficultyLabel") as Label).text
+	if menu_difficulty != setup.config.difficulty_status_line(setup.difficulty_id) or setup.difficulty_id != "normal":
+		print("FAIL menu label '", menu_difficulty, "'")
 		quit(1)
 		return
 	var log_path := setup.log.absolute_path
@@ -81,6 +91,11 @@ func _run() -> void:
 		quit(1)
 		return
 	var shown := (screen.get_node("%LogPath") as Label).text
+	var shown_difficulty := (screen.get_node("%DifficultyLabel") as Label).text
+	if shown_difficulty != result.difficulty_line or result.difficulty_id != "normal":
+		print("FAIL end difficulty '", shown_difficulty, "'")
+		quit(1)
+		return
 	if shown != log_path or shown != result.log_path:
 		print("FAIL log label '", shown, "' expected ", log_path)
 		quit(1)
@@ -104,6 +119,20 @@ func _run() -> void:
 				profiles_ok = false
 	if not profiles_ok:
 		print("FAIL start profiles ", logged_players)
+		quit(1)
+		return
+	if str(start_event.get("difficulty", "")) != "normal":
+		print("FAIL start difficulty ", start_event.get("difficulty", ""))
+		quit(1)
+		return
+	var extras_ok := logged_players.size() == expected_profiles.size()
+	if extras_ok:
+		for i in logged_players.size():
+			var listed: Variant = (logged_players[i] as Dictionary).get("extra_units", null)
+			if not (listed is Array) or (listed as Array).size() != 0:
+				extras_ok = false
+	if not extras_ok:
+		print("FAIL start extra units ", logged_players)
 		quit(1)
 		return
 	var goal_events := _SceneDriver.count_kind(events, "goal")
@@ -168,6 +197,15 @@ func _run() -> void:
 		return
 	var second_events := _SceneDriver.log_events(second.log.absolute_path)
 	var first_events := _SceneDriver.log_events(log_path)
+	var second_start := {}
+	for event in second_events:
+		if str(event.get("event", "")) == "start":
+			second_start = event
+			break
+	if str(second_start.get("difficulty", "")) != "normal":
+		print("FAIL restart difficulty ", second_start.get("difficulty", ""))
+		quit(1)
+		return
 	if _SceneDriver.count_kind(second_events, "start") != 1 or _SceneDriver.count_kind(second_events, "end") != 0:
 		print("FAIL second file is not a fresh start")
 		quit(1)

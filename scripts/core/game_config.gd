@@ -31,6 +31,9 @@ const DAMAGE_ABILITY_IDS: PackedStringArray = ["strike", "shoot", "shield_bash",
 ## from the reference plus balanced, the 1.0 identity.
 const AI_PROFILE_IDS: PackedStringArray = ["balanced", "aggressive", "settler", "mage"]
 const AI_PROFILE_FIELDS: PackedStringArray = ["weight_found", "weight_capture", "weight_improve", "weight_worsen", "weight_explore", "military_target"]
+## Shipped difficulty ids. The menu uses difficulty.order, not Dictionary key order.
+const DIFFICULTY_IDS: PackedStringArray = ["easy", "normal", "hard"]
+const DIFFICULTY_FIELDS: PackedStringArray = ["label", "rival_extra_units", "human_extra_units"]
 
 var turn_limit: int
 var player_count: int
@@ -185,6 +188,14 @@ var ai_max_unit_steps: int
 var ai_profiles: Dictionary = {}
 ## One name per non-human player, in player-index order.
 var ai_rival_profiles: PackedStringArray = PackedStringArray()
+## Level id used when the menu has not chosen one.
+var difficulty_default: String = ""
+## Level ids in the order the file lists them.
+var difficulty_order: PackedStringArray = PackedStringArray()
+## level id -> label, and the extra unit lists. Empty on Normal.
+var difficulty_labels: Dictionary = {}
+var difficulty_rival_units: Dictionary = {}
+var difficulty_human_units: Dictionary = {}
 
 ## Tests point load_file() at a copy of the config. Empty uses PATH.
 static var path_override: String = ""
@@ -329,6 +340,7 @@ static func from_dict(data: Dictionary):
 		_abort()
 		return null
 	var problems := profile_errors(data)
+	problems.append_array(difficulty_errors(data))
 	for problem in problems:
 		_fail(problem)
 	if not problems.is_empty():
@@ -526,6 +538,11 @@ static func required_paths() -> PackedStringArray:
 	for profile_id in AI_PROFILE_IDS:
 		for field in AI_PROFILE_FIELDS:
 			paths.append("ai.profiles.%s.%s" % [profile_id, field])
+	paths.append("difficulty.default")
+	paths.append("difficulty.order")
+	for level_id in DIFFICULTY_IDS:
+		for field in DIFFICULTY_FIELDS:
+			paths.append("difficulty.levels.%s.%s" % [level_id, field])
 	return paths
 
 
@@ -605,6 +622,93 @@ func ability(id: String) -> AbilityStats:
 
 func unit(id: String) -> UnitStats:
 	return units[id]
+
+
+func has_difficulty(level_id: String) -> bool:
+	return difficulty_labels.has(level_id)
+
+
+func difficulty_label(level_id: String) -> String:
+	return str(difficulty_labels.get(level_id, ""))
+
+
+## Extra unit ids for one side of a level. `human` selects the human list.
+func extra_units_for(level_id: String, human: bool) -> PackedStringArray:
+	var table: Dictionary = difficulty_human_units if human else difficulty_rival_units
+	if not table.has(level_id):
+		return PackedStringArray()
+	return table[level_id]
+
+
+## Grant sentence. The empty list and the human clause are D1 in docs/agreed_defaults.md.
+## The rival clause matches the spec example: "Each rival starts with 1 extra settler and 1 extra warrior."
+func difficulty_grant(level_id: String) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var rival := _extra_phrase(extra_units_for(level_id, false))
+	var human := _extra_phrase(extra_units_for(level_id, true))
+	if not rival.is_empty():
+		parts.append("Each rival starts with %s." % rival)
+	if not human.is_empty():
+		parts.append("You start with %s." % human)
+	if parts.is_empty():
+		return "No extra starting units."
+	return " ".join(parts)
+
+
+## Main-menu line for the highlighted level. The first letter of the grant is lowercase.
+func difficulty_select_line(level_id: String) -> String:
+	var grant := difficulty_grant(level_id)
+	if grant.is_empty():
+		return difficulty_label(level_id)
+	var body := grant.substr(0, 1).to_lower() + grant.substr(1)
+	return "%s: %s" % [difficulty_label(level_id), body]
+
+
+## Esc menu and the end screens.
+func difficulty_status_line(level_id: String) -> String:
+	return "Difficulty: %s. %s" % [difficulty_label(level_id), difficulty_grant(level_id)]
+
+
+func _extra_phrase(units: PackedStringArray) -> String:
+	var order := PackedStringArray()
+	var counts := {}
+	for unit_id in units:
+		if not counts.has(unit_id):
+			order.append(unit_id)
+			counts[unit_id] = 0
+		counts[unit_id] = int(counts[unit_id]) + 1
+	if order.is_empty():
+		return ""
+	var parts := PackedStringArray()
+	for unit_id in order:
+		var count := int(counts[unit_id])
+		var word := unit_id
+		if count != 1:
+			word += "s"
+		parts.append("%d extra %s" % [count, word])
+	if parts.size() == 1:
+		return parts[0]
+	if parts.size() == 2:
+		return "%s and %s" % [parts[0], parts[1]]
+	var head := parts[0]
+	for index in range(1, parts.size() - 1):
+		head += ", " + parts[index]
+	return "%s, and %s" % [head, parts[parts.size() - 1]]
+
+
+func _difficulty_dict() -> Dictionary:
+	var levels := {}
+	for level_id in difficulty_order:
+		levels[level_id] = {
+			"label": str(difficulty_labels[level_id]),
+			"rival_extra_units": _plain_strings(difficulty_rival_units[level_id]),
+			"human_extra_units": _plain_strings(difficulty_human_units[level_id]),
+		}
+	return {
+		"default": difficulty_default,
+		"order": _plain_strings(difficulty_order),
+		"levels": levels,
+	}
 
 
 ## Empty for the human and for an index that is not a rival slot.
@@ -717,6 +821,69 @@ static func profile_errors(data: Dictionary) -> PackedStringArray:
 	for item in names:
 		if not (item is String) or str(item).is_empty() or not profiles.has(item):
 			errors.append("game_config.json ai.rival_profiles names an unknown profile: %s" % str(item))
+	return errors
+
+
+## Unknown default, a bad order list, a level missing a field, an empty label,
+## or a unit id that is not in the unit table. Missing shipped keys are reported
+## by missing_paths first.
+static func difficulty_errors(data: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if not data.has("difficulty") or not (data["difficulty"] is Dictionary):
+		return errors
+	var block: Dictionary = data["difficulty"]
+	if not block.has("levels") or not (block["levels"] is Dictionary):
+		return errors
+	var levels: Dictionary = block["levels"]
+	var known := {}
+	for unit_id in UNIT_IDS:
+		known[unit_id] = true
+	for key in levels.keys():
+		var level_id := str(key)
+		var body: Variant = levels[key]
+		var prefix := "difficulty.levels.%s" % level_id
+		if not (body is Dictionary):
+			errors.append("game_config.json %s is not an object" % prefix)
+			continue
+		var row: Dictionary = body
+		if not row.has("label"):
+			errors.append("game_config.json missing key: %s.label" % prefix)
+		elif not (row["label"] is String) or str(row["label"]).is_empty():
+			errors.append("game_config.json %s.label is empty" % prefix)
+		for field in ["rival_extra_units", "human_extra_units"]:
+			if not row.has(field):
+				errors.append("game_config.json missing key: %s.%s" % [prefix, field])
+				continue
+			var listed: Variant = row[field]
+			if not (listed is Array):
+				errors.append("game_config.json %s.%s expected string array" % [prefix, field])
+				continue
+			for item in listed:
+				if not (item is String) or not known.has(str(item)):
+					errors.append("game_config.json %s.%s names an unknown unit: %s" % [prefix, field, str(item)])
+	if block.has("order"):
+		if not (block["order"] is Array):
+			errors.append("game_config.json difficulty.order must list exactly the defined levels")
+		else:
+			var order: Array = block["order"]
+			var seen := {}
+			if order.size() != levels.size():
+				errors.append("game_config.json difficulty.order must list exactly the defined levels")
+			for item in order:
+				if not (item is String) or str(item).is_empty() or not levels.has(item):
+					errors.append("game_config.json difficulty.order names an unknown level: %s" % str(item))
+					continue
+				var level_id := str(item)
+				if seen.has(level_id):
+					errors.append("game_config.json difficulty.order lists %s more than once" % level_id)
+				seen[level_id] = true
+			for key in levels.keys():
+				if not seen.has(str(key)):
+					errors.append("game_config.json difficulty.order is missing level: %s" % str(key))
+	if block.has("default"):
+		var named := str(block["default"])
+		if not (block["default"] is String) or not levels.has(block["default"]):
+			errors.append("game_config.json difficulty.default is not a level: %s" % named)
 	return errors
 
 
@@ -1036,6 +1203,7 @@ func to_dict() -> Dictionary:
 			"profiles": _profile_dict(),
 			"rival_profiles": _plain_strings(ai_rival_profiles),
 		},
+		"difficulty": _difficulty_dict(),
 		"log": {
 			"enabled": log_enabled,
 			"directory": log_directory,
@@ -1277,6 +1445,16 @@ func _read(data: Dictionary) -> void:
 			weights[field] = _float(data, "ai.profiles.%s.%s" % [profile_name, field])
 		ai_profiles[profile_name] = weights
 	ai_rival_profiles = _strings(data, "ai.rival_profiles")
+	difficulty_default = _string(data, "difficulty.default")
+	difficulty_order = _strings(data, "difficulty.order")
+	difficulty_labels = {}
+	difficulty_rival_units = {}
+	difficulty_human_units = {}
+	for level_id in difficulty_order:
+		var prefix := "difficulty.levels." + level_id
+		difficulty_labels[level_id] = _string(data, prefix + ".label")
+		difficulty_rival_units[level_id] = _strings(data, prefix + ".rival_extra_units")
+		difficulty_human_units[level_id] = _strings(data, prefix + ".human_extra_units")
 	log_enabled = _bool(data, "log.enabled")
 	log_directory = _string(data, "log.directory")
 

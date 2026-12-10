@@ -47,9 +47,48 @@ theme_override_font_sizes/font_size = 36
 text = "Terraforming 4X"
 horizontal_alignment = 1
 
+[node name="DifficultyRow" type="HBoxContainer" parent="Center/Column"]
+layout_mode = 2
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="Difficulty0" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(280, 88)
+toggle_mode = true
+text = "Easy"
+
+[node name="Difficulty1" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(280, 88)
+toggle_mode = true
+text = "Normal"
+
+[node name="Difficulty2" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(280, 88)
+toggle_mode = true
+text = "Hard"
+
+[node name="DifficultyDescription" type="Label" parent="Center/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(960, 0)
+theme_override_colors/font_color = Color(0.75, 0.76, 0.72, 1)
+theme_override_font_sizes/font_size = 28
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 2
+
 [node name="NewGameButton" parent="Center/Column" instance=ExtResource("2_button")]
 unique_name_in_owner = true
 layout_mode = 2
 text = "New Game"
 
+[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty0" to="." method="_on_difficulty_pressed" binds= [0]]
+[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty1" to="." method="_on_difficulty_pressed" binds= [1]]
+[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty2" to="." method="_on_difficulty_pressed" binds= [2]]
 [connection signal="pressed" from="Center/Column/NewGameButton" to="." method="_on_new_game_pressed"]

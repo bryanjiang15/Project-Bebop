@@ -20,13 +20,14 @@ static func timestamp() -> String:
 	return Time.get_datetime_string_from_system(false, false)
 
 
-static func start_event(seed_value: int, width: int, height: int, turn_limit: int, players: Array, per_tile: int, per_city: int, per_population: int, when: String) -> Dictionary:
+static func start_event(seed_value: int, width: int, height: int, turn_limit: int, players: Array, per_tile: int, per_city: int, per_population: int, difficulty_id: String, when: String) -> Dictionary:
 	return {
 		"event": START,
 		"timestamp": when,
 		"seed": seed_value,
 		"map": {"width": width, "height": height},
 		"turn_limit": turn_limit,
+		"difficulty": difficulty_id,
 		"players": players,
 		"score": {
 			"per_tile": per_tile,
