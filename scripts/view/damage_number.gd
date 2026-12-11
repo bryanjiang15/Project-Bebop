@@ -13,7 +13,7 @@ func play(amount: int, seconds: float) -> void:
 	_duration = maxf(seconds, 0.01)
 	_left = _duration
 	_origin = position
-	modulate = Color(1.0, 0.35, 0.28, 1.0)
+	modulate = Color(1, 1, 1, 1)
 	set_process(true)
 
 
