@@ -168,7 +168,9 @@
     "key_pan_speed": 1200.0,
     "default_zoom": 0.72,
     "auto_advance_delay_sec": 0.4,
-    "pan_sec": 0.25
+    "pan_sec": 0.25,
+    "event_focus_linger_sec": 1.5,
+    "event_focus_pan_sec": 0.3
   },
   "ai": {
     "enabled": true,

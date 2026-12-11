@@ -2,6 +2,8 @@ extends SceneTree
 
 var _passed := 0
 var _failed := 0
+## The HitFx refresh check needs one idle frame so game.tscn can _ready.
+var _deferred_left := 0
 
 const LAND_MIX_TOLERANCE := 0.02
 
@@ -43,6 +45,12 @@ func _init() -> void:
 	_test_soak_invariants()
 	_test_rival_ai()
 	_test_difficulty()
+	_test_event_camera()
+	if _deferred_left == 0:
+		_finish_tests()
+
+
+func _finish_tests() -> void:
 	print("\nPassed: %d  Failed: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -149,6 +157,7 @@ func _test_config() -> void:
 	_ok(cfg.ranged_takes_no_counter and cfg.melee_captures_city and cfg.archers_can_zero_city_hp, "combat capture flags")
 	_ok(is_equal_approx(cfg.camera_default_zoom, 0.72), "camera default zoom")
 	_ok(is_equal_approx(cfg.camera_auto_advance_delay_sec, 0.4) and is_equal_approx(cfg.camera_pan_sec, 0.25), "auto-advance pause and pan")
+	_ok(is_equal_approx(cfg.camera_event_focus_linger_sec, 1.5) and is_equal_approx(cfg.camera_event_focus_pan_sec, 0.3), "event focus linger and pan")
 	_ok(cfg.log_enabled, "logging is on")
 	_ok(cfg.log_directory == "user://logs", "log directory is user://logs")
 	var again: GameConfig = GameConfig.load_file()
@@ -479,6 +488,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore", "ai.threat_enabled", "ai.threat_danger_pct", "ai.threat_move_penalty", "ai.threat_target_hex_penalty", "ai.focus_wounded_weight", "ai.focus_tile_bonus", "ai.focus_tile_min_missing_pct"],
 		"AI personalities": _personality_paths(),
 		"Difficulty": ["difficulty.default", "difficulty.order", "difficulty.levels.easy.label", "difficulty.levels.easy.rival_extra_units", "difficulty.levels.easy.human_extra_units", "difficulty.levels.normal.label", "difficulty.levels.normal.rival_extra_units", "difficulty.levels.normal.human_extra_units", "difficulty.levels.hard.label", "difficulty.levels.hard.rival_extra_units", "difficulty.levels.hard.human_extra_units"],
+		"Event camera": ["camera.event_focus_linger_sec", "camera.event_focus_pan_sec"],
 	}
 
 
@@ -5308,4 +5318,606 @@ func _fog_same(left: GameSetup, right: GameSetup, player: int) -> bool:
 			if left.fog.sight(player, cell) != right.fog.sight(player, cell):
 				return false
 	return true
+
+
+## Ticket 39. Notices come from the real damage paths. The camera advances on
+## simulated time, so this does not wait on a timer.
+func _test_event_camera() -> void:
+	print("Event camera")
+	_ok(not GameConfig.required_paths().has("camera.event_focus_enabled"), "there is no event-camera toggle")
+	_event_attacks()
+	_event_spells()
+	_event_terrain()
+	_event_timing()
+	_event_hit_fx()
+
+
+func _event_attacks() -> void:
+	var game := _blank_setup()
+	var human := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var rival := _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var human_before := human.hp
+	_ok(game.use_ability(human, "strike", rival.cell) == "", "the human's own strike resolves")
+	_ok(human.hp < human_before and rival.hp < human_before, "counter damage still lands")
+	_ok(game.take_focus_notices().is_empty(), "the human's own attack does not focus")
+
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	rival = _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var struck_before := human.hp
+	_ok(game.fog.unit_visible(0, human.cell), "the human unit's tile starts visible")
+	_ok(game.use_ability(rival, "strike", human.cell) == "", "a rival strike on a visible human unit resolves")
+	var notices := game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_ATTACK, human.cell, "unit"), "a visible human unit queues an attack focus")
+	_ok(not bool(notices[0]["killed"]), "a surviving hit is not marked killed")
+	_ok(int(notices[0]["hp_lost"]) == struck_before - human.hp and int(notices[0]["hp_after"]) == human.hp, "the attack notice stores the hit's HP loss")
+
+	game = _blank_setup()
+	var witness := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var left := _fighter(game, 1, "warrior", Vector2i(12, 8))
+	var right := _fighter(game, 2, "warrior", Vector2i(13, 8))
+	var left_before := left.hp
+	_ok(game.fog.unit_visible(0, left.cell), "the human can see the AI fight")
+	_ok(game.use_ability(right, "strike", left.cell) == "", "the rival strike resolves")
+	_ok(left.hp < left_before, "the rival target lost HP")
+	_ok(witness.hp == left_before, "the witness was not hit")
+	_ok(game.take_focus_notices().is_empty(), "AI against AI does not focus")
+
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	rival = _fighter(game, 1, "warrior", Vector2i(11, 8))
+	_hide_from_human(game, human.cell)
+	var hidden_before := human.hp
+	_ok(game.fog.sight(0, human.cell) == FogState.Sight.REVEALED, "the victim tile is revealed and not visible")
+	_ok(game.use_ability(rival, "strike", human.cell) == "", "a rival can still strike a tile the human cannot see")
+	_ok(human.hp < hidden_before, "the hidden unit lost HP")
+	_ok(game.take_focus_notices().is_empty(), "a fogged tile does not focus")
+
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	human.hp = 5
+	rival = _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var killed_cell := human.cell
+	_ok(game.use_ability(rival, "strike", killed_cell) == "", "the killing strike resolves")
+	_ok(not _unit_alive(game, 0, human.id), "the killed unit is removed")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_ATTACK, killed_cell, "unit") and bool(notices[0]["killed"]), "a kill still queues the tile")
+	var home := Vector2(0, 8)
+	var cam := _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, home)
+	_drain_focus(cam)
+	_ok(cam.played.size() == 1 and cam.played[0] == killed_cell, "the camera visits the tile where the unit died")
+	_ok(cam.position().is_equal_approx(home), "the camera returns after a kill")
+
+	game = _blank_setup()
+	var settler := game.spawn_unit(0, "settler", Vector2i(8, 8))
+	var city := game.found_city(settler)
+	_ok(city != null, "the city founds")
+	city.hp = 1
+	var archer := _fighter(game, 1, "archer", Vector2i(10, 8))
+	_ok(game.use_ability(archer, "shoot", city.cell) == "", "the shot that empties the city resolves")
+	_ok(city.hp == 0, "the city is at 0 HP")
+	var capturer := _fighter(game, 1, "warrior", Vector2i(9, 8))
+	_ok(game.move_unit(capturer, city.cell), "the warrior captures the city")
+	_ok(city.player == 1, "the city changed owners")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_ATTACK, city.cell, "city") and bool(notices[0]["killed"]), "capture keeps the focus on the city's tile")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	_drain_focus(cam)
+	_ok(cam.played.size() == 1 and cam.played[0] == city.cell, "the camera still visits a captured city")
+
+	game = _blank_setup()
+	var struck: Array[Vector2i] = []
+	for index in 6:
+		var cell := Vector2i(4 + index * 2, 8)
+		_fighter(game, 0, "warrior", cell)
+		var attacker := _fighter(game, 1, "warrior", Vector2i(cell.x + 1, 8))
+		_ok(game.use_ability(attacker, "strike", cell) == "", "strike %d resolves" % index)
+		struck.append(cell)
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 6, "six attacks all queue")
+	_ok(int(notices[0]["batch"]) != int(notices[1]["batch"]), "separate attacks stay separate moments")
+	home = Vector2(struck[5])
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, home)
+	_drain_focus(cam)
+	_ok(_played_is(cam, struck), "separate attacks keep their order when the camera is nearer the last one")
+	_ok(cam.position().is_equal_approx(home), "the camera returns to the saved position")
+
+	game = _blank_setup()
+	var first := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var second := _fighter(game, 0, "warrior", Vector2i(11, 8))
+	archer = _fighter(game, 1, "archer", Vector2i(12, 8))
+	var volley := game.use_ability(archer, "volley", first.cell)
+	_ok(volley == "", "volley resolves: %s" % volley)
+	_ok(first.hp < first.max_hp and second.hp < second.max_hp, "volley hits both human units")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 2 and int(notices[0]["batch"]) == int(notices[1]["batch"]), "one volley is one moment")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(13, 8))
+	_drain_focus(cam)
+	_ok(_played_is(cam, [second.cell, first.cell]), "a volley plays the nearer unit first")
+
+
+func _event_spells() -> void:
+	var game := _blank_setup()
+	var settler := game.spawn_unit(0, "settler", Vector2i(6, 8))
+	_ok(game.found_city(settler) != null, "the caster's city founds")
+	var near := _fighter(game, 0, "warrior", Vector2i(8, 8))
+	var near_before := near.hp
+	game.players[0].mana = 100
+	_ok(game.cast_spell(0, "ignite", near.cell, 0) == "", "ignite resolves")
+	_ok(near.hp == near_before and game.map.land_at(near.cell) == "volcanic", "a shipped ignite changes land and not HP")
+	_ok(game.take_focus_notices().is_empty(), "a spell that deals no damage does not focus")
+	game.end_turn()
+	var notices := game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_TERRAIN, near.cell, "unit"), "the following volcanic tick focuses as terrain")
+	_ok(near.hp == near_before - game.config.volcanic_damage, "the tick is the shipped volcanic damage")
+	_ok(int(notices[0]["hp_lost"]) == game.config.volcanic_damage and int(notices[0]["hp_after"]) == near.hp, "the terrain notice stores the tick's HP loss")
+
+	game = _blank_setup()
+	settler = game.spawn_unit(0, "settler", Vector2i(6, 8))
+	_ok(game.found_city(settler) != null, "the human city founds for the hurting cast")
+	near = _fighter(game, 0, "warrior", Vector2i(8, 8))
+	var far := _fighter(game, 0, "warrior", Vector2i(9, 8))
+	game.players[0].mana = 100
+	_arm_hurt(game, 8)
+	var cast := game.cast_spell(0, "ignite", near.cell, 0)
+	_ok(cast == "", "the human's hurting cast resolves: %s" % cast)
+	_ok(near.hp == near.max_hp - 8 and far.hp == far.max_hp - 8, "both human units lose HP during the cast")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 2 and int(notices[0]["batch"]) == int(notices[1]["batch"]), "one cast is one moment")
+	_ok(_notice_is(notices[0], GameSetup.FOCUS_SPELL, near.cell, "unit"), "the human's own spell queues a focus")
+	var cam := _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(12, 8))
+	_drain_focus(cam)
+	_ok(_played_is(cam, [far.cell, near.cell]), "one cast plays the nearer victim first")
+	_disarm_hurt(game)
+
+	game = _blank_setup()
+	settler = game.spawn_unit(1, "settler", Vector2i(16, 8))
+	_ok(game.found_city(settler) != null, "the rival city founds")
+	var victim := _fighter(game, 0, "warrior", Vector2i(18, 8))
+	var bystander := _fighter(game, 1, "warrior", Vector2i(19, 8))
+	game.players[1].mana = 100
+	_arm_hurt(game, 8)
+	cast = game.cast_spell(1, "ignite", victim.cell, 0)
+	_ok(cast == "", "the rival's hurting cast resolves: %s" % cast)
+	_ok(victim.hp < victim.max_hp and bystander.hp < bystander.max_hp, "the cast hurts the human and the rival")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_SPELL, victim.cell, "unit"), "a rival spell focuses only the human victim")
+	_disarm_hurt(game)
+
+	game = _blank_setup()
+	settler = game.spawn_unit(1, "settler", Vector2i(16, 8))
+	_ok(game.found_city(settler) != null, "the rival city founds for the hidden cast")
+	victim = _fighter(game, 0, "warrior", Vector2i(18, 8))
+	_hide_from_human(game, victim.cell)
+	var hidden_before := victim.hp
+	game.players[1].mana = 100
+	_arm_hurt(game, 8)
+	cast = game.cast_spell(1, "ignite", victim.cell, 0)
+	_ok(cast == "", "the cast on a hidden tile resolves: %s" % cast)
+	_ok(victim.hp < hidden_before, "the hidden unit lost HP to the spell")
+	_ok(game.fog.sight(0, victim.cell) == FogState.Sight.REVEALED, "the spell tile stays hidden from the human")
+	_ok(game.take_focus_notices().is_empty(), "a spell on a fogged tile does not focus")
+	_disarm_hurt(game)
+
+	game = _blank_setup()
+	settler = game.spawn_unit(0, "settler", Vector2i(10, 8))
+	var center := game.found_city(settler)
+	_ok(center != null, "the city to ignite founds")
+	game.config.city_center_never_terraformed = false
+	game.players[0].mana = 100
+	var city_before := center.hp
+	_arm_hurt(game, 8)
+	cast = game.cast_spell(0, "ignite", center.cell, 0)
+	_ok(cast == "", "ignite on the city resolves: %s" % cast)
+	_ok(center.hp == city_before - 8, "the city lost HP during the cast")
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_SPELL, center.cell, "city"), "a spell that hurts a human city queues a focus")
+	_disarm_hurt(game)
+
+	game = _blank_setup()
+	settler = game.spawn_unit(0, "settler", Vector2i(6, 8))
+	_ok(game.found_city(settler) != null, "the city for the killing cast founds")
+	victim = _fighter(game, 0, "warrior", Vector2i(8, 8))
+	victim.hp = 4
+	game.players[0].mana = 100
+	_arm_hurt(game, 8)
+	cast = game.cast_spell(0, "ignite", victim.cell, 0)
+	_ok(cast == "", "the killing cast resolves: %s" % cast)
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_SPELL, victim.cell, "unit") and bool(notices[0]["killed"]), "a killing spell still queues the tile")
+	_disarm_hurt(game)
+
+
+func _event_terrain() -> void:
+	var game := _blank_setup()
+	var cells: Array[Vector2i] = []
+	for x in range(11, 3, -1):
+		var cell := Vector2i(x, 8)
+		_fighter(game, 0, "warrior", cell)
+		game.map.set_land(cell, "volcanic")
+		cells.append(cell)
+	var hidden := _fighter(game, 0, "warrior", Vector2i(20, 8))
+	game.map.set_land(hidden.cell, "volcanic")
+	_hide_from_human(game, hidden.cell)
+	var hidden_before := hidden.hp
+	game.end_turn()
+	_ok(hidden.hp == hidden_before - game.config.volcanic_damage, "the hidden unit still takes volcanic damage")
+	var notices := game.take_focus_notices()
+	_ok(notices.size() == 8, "every visible volcanic hit queues, with no cap")
+	_ok(int(notices[0]["batch"]) == int(notices[7]["batch"]), "one volcanic tick is one moment")
+	var cam := _focus_cam(0.3, 1.5)
+	var home := Vector2(4, 8)
+	cam.enqueue(notices, home)
+	_drain_focus(cam)
+	_ok(cam.played.size() == 8 and cam.played[0] == Vector2i(4, 8), "the tick plays the nearest unit first")
+	_ok(not cam.played.has(hidden.cell), "the fogged volcanic unit is left out")
+	for cell in cells:
+		_ok(cam.played.has(cell), "volcanic unit %s is played" % cell)
+	_ok(cam.position().is_equal_approx(home), "the camera returns after the tick")
+
+	game = _blank_setup()
+	var watcher := _fighter(game, 0, "warrior", Vector2i(14, 8))
+	var rival := _fighter(game, 1, "warrior", Vector2i(12, 8))
+	game.map.set_land(rival.cell, "volcanic")
+	var rival_before := rival.hp
+	_ok(game.fog.unit_visible(0, rival.cell), "the human can see the rival on volcanic ground")
+	game.end_turn()
+	_ok(rival.hp == rival_before - game.config.volcanic_damage, "the rival takes volcanic damage")
+	_ok(watcher.hp == rival_before, "the watcher is not on volcanic ground")
+	_ok(game.take_focus_notices().is_empty(), "volcanic damage to a rival does not focus")
+
+	game = _blank_setup()
+	var west := _fighter(game, 0, "warrior", Vector2i(5, 8))
+	var east := _fighter(game, 0, "warrior", Vector2i(15, 8))
+	var victim := _fighter(game, 0, "warrior", Vector2i(16, 8))
+	rival = _fighter(game, 1, "warrior", Vector2i(17, 8))
+	game.map.set_land(west.cell, "volcanic")
+	game.map.set_land(east.cell, "volcanic")
+	_ok(game.use_ability(rival, "strike", victim.cell) == "", "the attack before the tick resolves")
+	game.end_turn()
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 3, "the attack and both volcanic hits queue")
+	cam = _focus_cam(0.3, 1.5)
+	home = Vector2(4, 8)
+	cam.enqueue(notices, home)
+	_drain_focus(cam)
+	_ok(_played_is(cam, [victim.cell, east.cell, west.cell]), "the volcanic pair sorts from the camera after the attack, not from the saved camera")
+	_ok(cam.position().is_equal_approx(home), "the camera returns after the mixed sequence")
+
+
+func _event_timing() -> void:
+	var cfg: GameConfig = GameConfig.load_file()
+	var cam := _focus_cam(cfg.camera_event_focus_pan_sec, cfg.camera_event_focus_linger_sec)
+	_ok(is_equal_approx(cam.pan_sec, 0.3) and is_equal_approx(cam.linger_sec, 1.5), "linger and pan come from config")
+	var home := Vector2(0, 0)
+	cam.enqueue([{"cell": Vector2i(2, 0), "batch": 1, "seq": 1}], home)
+	cam.advance(0.29)
+	_ok(cam.phase() == "pan", "the shipped pan is still moving at 0.29s")
+	cam.advance(0.01)
+	_ok(cam.phase() == "linger" and cam.position().is_equal_approx(Vector2(2, 0)), "the shipped linger starts when the pan arrives")
+	cam.advance(1.49)
+	_ok(cam.phase() == "linger", "the shipped linger is still holding at 1.49s")
+	cam.advance(0.01)
+	_ok(cam.phase() == "return", "the pan back starts after the linger")
+	cam.advance(0.3)
+	_ok(not cam.playing() and cam.position().is_equal_approx(home), "the shipped pan back restores the saved position")
+
+	cam = _focus_cam(0.4, 2.5)
+	cam.enqueue([{"cell": Vector2i(4, 0), "batch": 1, "seq": 1}], home)
+	cam.advance(0.39)
+	_ok(cam.phase() == "pan" and not cam.position().is_equal_approx(Vector2(4, 0)), "a 0.4s pan has not arrived at 0.39s")
+	cam.advance(0.01)
+	_ok(cam.phase() == "linger" and cam.position().is_equal_approx(Vector2(4, 0)), "the linger starts at the goal")
+	_ok(cam.blocks_input() and not cam.try_pan(Vector2(9, 0)), "a pan is ignored during the linger")
+	_ok(cam.position().is_equal_approx(Vector2(4, 0)), "the ignored pan does not move the camera")
+	cam.advance(2.49)
+	_ok(cam.phase() == "linger", "a 2.5s linger is still holding at 2.49s")
+	cam.advance(0.01)
+	_ok(cam.phase() == "return" and cam.blocks_input(), "input stays ignored on the pan back")
+	_ok(not cam.try_pan(Vector2(-3, 1)) and cam.position().is_equal_approx(Vector2(4, 0)), "a skip during the return does not move the camera")
+	cam.advance(0.4)
+	_ok(not cam.playing() and cam.position().is_equal_approx(home), "the camera is home after the altered pan back")
+	_ok(cam.try_pan(Vector2(1, 0)) and cam.position().is_equal_approx(Vector2(1, 0)), "panning works again once the sequence ends")
+
+	cam = _focus_cam(0.3, 1.5)
+	home = Vector2(3, 3)
+	cam.enqueue([{"cell": Vector2i(3, 3), "batch": 1, "seq": 1}], home)
+	_ok(cam.phase() == "linger" and cam.position().is_equal_approx(home), "a pan that is already on the tile finishes immediately")
+	cam.advance(1.49)
+	_ok(cam.phase() == "linger", "the linger still runs for the full time")
+	cam.advance(0.01)
+	_ok(not cam.playing() and cam.position().is_equal_approx(home), "an instant return ends on the saved position")
+
+	cam = _focus_cam(0.0, 0.0)
+	home = Vector2(1, 1)
+	cam.enqueue([{"cell": Vector2i(5, 1), "batch": 1, "seq": 1}], home)
+	_ok(not cam.playing() and cam.position().is_equal_approx(home), "zero durations do not hold the camera")
+
+
+func _event_hit_fx() -> void:
+	var game := _blank_setup()
+	var human := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var rival := _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var before := human.hp
+	_ok(game.use_ability(rival, "strike", human.cell) == "", "the focused attack for FX resolves")
+	var lost := before - human.hp
+	var after := human.hp
+	var notices := game.take_focus_notices()
+	_ok(notices.size() == 1 and int(notices[0]["hp_lost"]) == lost and int(notices[0]["hp_after"]) == after, "the attack notice carries the hit HP")
+	var cam := _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(cam.phase() == "linger", "the attack linger has started")
+	_ok(_fx_pair(cam, human.cell, lost, after, GameSetup.FOCUS_ATTACK), "a focused attack spawns one flash and one damage number with the hit N")
+	_drain_focus(cam)
+
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	game.map.set_land(human.cell, "volcanic")
+	before = human.hp
+	game.end_turn()
+	# A full-HP idle warrior heals for 0, then takes volcanic damage, so live HP
+	# matches hp_after. The floating number still reads the tick's hp_lost.
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1, "the volcanic tick queues one focus")
+	_ok(int(notices[0]["hp_lost"]) == game.config.volcanic_damage and int(notices[0]["hp_after"]) == before - game.config.volcanic_damage, "the terrain notice stores the tick's HP loss")
+	_ok(human.hp == int(notices[0]["hp_after"]), "the live unit HP matches hp_after when heal was a no-op")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(_fx_pair(cam, human.cell, game.config.volcanic_damage, int(notices[0]["hp_after"]), GameSetup.FOCUS_TERRAIN), "a focused terrain hit spawns one flash and one damage number with the tick N")
+	_drain_focus(cam)
+
+	# Heal-then-volcanic: the panel would show the healed-then-hit live HP; the
+	# floating number must still show the tick's loss, not the net change.
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	human.hp = human.max_hp - game.config.unit_heal
+	human.acted = false
+	human.order = ""
+	game.map.set_land(human.cell, "volcanic")
+	var wounded_before := human.hp
+	game.end_turn()
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and int(notices[0]["hp_lost"]) == game.config.volcanic_damage, "heal does not change the tick's hp_lost")
+	_ok(human.hp == wounded_before, "heal then volcanic nets zero on a unit missing exactly the heal amount")
+	_ok(int(notices[0]["hp_after"]) == human.hp, "hp_after is the HP right after the tick")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(_fx_pair(cam, human.cell, game.config.volcanic_damage, human.hp, GameSetup.FOCUS_TERRAIN), "the floating N is the tick loss, not the net HP change")
+	_drain_focus(cam)
+
+	game = _blank_setup()
+	var witness := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var left := _fighter(game, 1, "warrior", Vector2i(12, 8))
+	var right := _fighter(game, 2, "warrior", Vector2i(13, 8))
+	_ok(game.use_ability(right, "strike", left.cell) == "", "the non-focused AI fight resolves")
+	_ok(game.take_focus_notices().is_empty(), "AI against AI still queues no focus")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue([], Vector2(witness.cell))
+	_ok(not cam.playing() and cam.fx.is_empty(), "non-focused events spawn no flash and no damage number")
+	_deferred_left += 1
+	call_deferred("_event_fx_survives_refresh")
+
+
+## Hit flash and damage number parent under HitFx, so a board rebuild during
+## the linger leaves the same nodes alive until their own timers free them.
+func _event_fx_survives_refresh() -> void:
+	GameLog.directory_override = "/tmp/bebop-event-fx-logs"
+	DirAccess.make_dir_recursive_absolute("/tmp/bebop-event-fx-logs")
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	root.add_child(view)
+	# Instantiating during a deferred call still needs one frame for @onready.
+	await process_frame
+	view.set("honor_timing_in_headless", true)
+	var layer := view.get_node_or_null("%HitFx") as Node2D
+	var setup := view.get("setup") as GameSetup
+	_ok(layer != null and setup != null and not setup.players[setup.human_index].units.is_empty(), "the game view exposes HitFx and a human unit")
+	if layer == null or setup == null or setup.players[setup.human_index].units.is_empty():
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	var unit := setup.players[setup.human_index].units[0] as PlayerState.UnitState
+	var notice := {
+		"cell": unit.cell,
+		"kind": "unit",
+		"cause": GameSetup.FOCUS_ATTACK,
+		"hp_lost": 17,
+		"hp_after": 83,
+		"killed": false,
+	}
+	view.call("_play_focus_fx", notice)
+	var flash := _live_fx(layer, false)
+	var number := _live_fx(layer, true) as Label
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "linger spawns one flash and one number")
+	_ok(number != null and number.get_theme_font_size("font_size") == 44, "damage number font size is 44")
+	_ok(number != null and number.get_theme_constant("outline_size") == 12, "damage number outline is 12")
+	view.call("_refresh_board")
+	_ok(
+		is_instance_valid(flash)
+		and is_instance_valid(number)
+		and not flash.is_queued_for_deletion()
+		and not number.is_queued_for_deletion()
+		and _fx_counts(layer) == Vector2i(1, 1),
+		"refresh during linger leaves exactly one flash and one number"
+	)
+	flash.call("_process", 10.0)
+	number.call("_process", 10.0)
+	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "both finish and free normally")
+
+	var dead_cell := unit.cell
+	for player in setup.players:
+		player.units.clear()
+	view.call("_refresh_board")
+	notice = {
+		"cell": dead_cell,
+		"kind": "unit",
+		"cause": GameSetup.FOCUS_ATTACK,
+		"hp_lost": 20,
+		"hp_after": 0,
+		"killed": true,
+	}
+	view.call("_play_focus_fx", notice)
+	flash = _live_fx(layer, false)
+	number = _live_fx(layer, true) as Label
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "a killed unit still spawns one tile flash and one number")
+	view.call("_refresh_board")
+	_ok(
+		is_instance_valid(flash)
+		and is_instance_valid(number)
+		and not flash.is_queued_for_deletion()
+		and not number.is_queued_for_deletion()
+		and _fx_counts(layer) == Vector2i(1, 1),
+		"a killed unit's flash and number survive refresh"
+	)
+	flash.call("_process", 10.0)
+	number.call("_process", 10.0)
+	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "the kill FX finish and free normally")
+	view.queue_free()
+	GameLog.directory_override = ""
+	_deferred_left -= 1
+	if _deferred_left == 0:
+		_finish_tests()
+
+
+func _fx_counts(layer: Node) -> Vector2i:
+	var flashes := 0
+	var numbers := 0
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if child is Label:
+			numbers += 1
+		else:
+			flashes += 1
+	return Vector2i(flashes, numbers)
+
+
+func _live_fx(layer: Node, want_number: bool) -> Node:
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if want_number and child is Label:
+			return child
+		if not want_number and not (child is Label):
+			return child
+	return null
+
+
+func _fx_pair(cam: EventCamera, cell: Vector2i, lost: int, after: int, cause: String) -> bool:
+	if cam.fx.size() != 2:
+		return false
+	var flash: Dictionary = cam.fx[0]
+	var number: Dictionary = cam.fx[1]
+	if str(flash["type"]) != "flash" or str(number["type"]) != "damage":
+		return false
+	if flash["cell"] != cell or number["cell"] != cell:
+		return false
+	if int(flash["hp_lost"]) != lost or int(number["hp_lost"]) != lost:
+		return false
+	if int(flash["hp_after"]) != after or int(number["hp_after"]) != after:
+		return false
+	return str(flash["cause"]) == cause and str(number["cause"]) == cause
+
+
+func _fighter(game: GameSetup, player: int, type: String, cell: Vector2i) -> PlayerState.UnitState:
+	var unit := game.spawn_unit(player, type, cell)
+	unit.ap = 2
+	unit.acted = false
+	unit.ability_cooldowns = {}
+	return unit
+
+
+func _hide_from_human(game: GameSetup, cell: Vector2i) -> void:
+	game.fog._sight[game.fog._index(game.human_index, cell)] = FogState.Sight.REVEALED
+
+
+func _notice_is(notice: Dictionary, cause: String, cell: Vector2i, kind: String) -> bool:
+	return str(notice["cause"]) == cause and notice["cell"] == cell and str(notice["kind"]) == kind
+
+
+func _unit_alive(game: GameSetup, player: int, unit_id: int) -> bool:
+	for unit in game.players[player].units:
+		if unit.id == unit_id:
+			return true
+	return false
+
+
+func _played_is(cam: EventCamera, cells: Array) -> bool:
+	if cam.played.size() != cells.size():
+		return false
+	for index in cells.size():
+		if cam.played[index] != cells[index]:
+			return false
+	return true
+
+
+func _focus_cam(pan: float, linger: float) -> EventCamera:
+	var cam := EventCamera.new()
+	cam.pan_sec = pan
+	cam.linger_sec = linger
+	cam.pos_of = Callable(self, "_event_point")
+	cam.cell_of = Callable(self, "_event_cell")
+	return cam
+
+
+func _event_point(cell: Vector2i) -> Vector2:
+	return Vector2(cell)
+
+
+func _event_cell(pos: Vector2) -> Vector2i:
+	return Vector2i(roundi(pos.x), roundi(pos.y))
+
+
+func _drain_focus(cam: EventCamera) -> void:
+	var guard := 0
+	while cam.playing() and guard < 8:
+		guard += 1
+		cam.advance(100.0)
+	_ok(not cam.playing(), "the focus finishes")
+
+
+func _disarm_hurt(game: GameSetup) -> void:
+	var land := game.map as HurtingMap
+	if land != null:
+		land.host = null
+
+
+func _arm_hurt(game: GameSetup, amount: int) -> void:
+	var land := HurtingMap.new()
+	land.width = game.map.width
+	land.height = game.map.height
+	land.lands = game.map.lands.duplicate()
+	land.host = game
+	land.amount = amount
+	game.map = land
+
+
+## Test double. set_land subtracts HP while host is set, so a cast can be the
+## damage a shipped spell does not deal. Combat and the volcanic tick do not use it.
+class HurtingMap extends MapState:
+	var host: GameSetup
+	var amount: int = 8
+
+	func set_land(cell: Vector2i, land_id: String) -> void:
+		super.set_land(cell, land_id)
+		if host == null:
+			return
+		for player in host.players:
+			for unit in player.units:
+				if unit.cell == cell and unit.max_hp > 0:
+					unit.hp = maxi(0, unit.hp - amount)
+		for city in host.cities:
+			if city.cell == cell and city.max_hp > 0:
+				city.hp = maxi(0, city.hp - amount)
 

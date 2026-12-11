@@ -145,6 +145,8 @@ var camera_key_pan_speed: float
 var camera_default_zoom: float
 var camera_auto_advance_delay_sec: float
 var camera_pan_sec: float
+var camera_event_focus_linger_sec: float
+var camera_event_focus_pan_sec: float
 var log_enabled: bool
 var log_directory: String = ""
 var ai_enabled: bool
@@ -494,6 +496,8 @@ static func required_paths() -> PackedStringArray:
 		"camera.default_zoom",
 		"camera.auto_advance_delay_sec",
 		"camera.pan_sec",
+		"camera.event_focus_linger_sec",
+		"camera.event_focus_pan_sec",
 		"ai.enabled",
 		"ai.military_target",
 		"ai.explore_radius",
@@ -1161,6 +1165,8 @@ func to_dict() -> Dictionary:
 			"default_zoom": camera_default_zoom,
 			"auto_advance_delay_sec": camera_auto_advance_delay_sec,
 			"pan_sec": camera_pan_sec,
+			"event_focus_linger_sec": camera_event_focus_linger_sec,
+			"event_focus_pan_sec": camera_event_focus_pan_sec,
 		},
 		"ai": {
 			"enabled": ai_enabled,
@@ -1399,6 +1405,8 @@ func _read(data: Dictionary) -> void:
 	camera_default_zoom = _float(data, "camera.default_zoom")
 	camera_auto_advance_delay_sec = _float(data, "camera.auto_advance_delay_sec")
 	camera_pan_sec = _float(data, "camera.pan_sec")
+	camera_event_focus_linger_sec = _float(data, "camera.event_focus_linger_sec")
+	camera_event_focus_pan_sec = _float(data, "camera.event_focus_pan_sec")
 	ai_enabled = _bool(data, "ai.enabled")
 	ai_military_target = _int(data, "ai.military_target")
 	ai_explore_radius = _int(data, "ai.explore_radius")
