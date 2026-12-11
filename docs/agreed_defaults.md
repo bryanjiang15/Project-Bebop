@@ -127,7 +127,7 @@ Also: volcanic damage uses the brief's flat value, not the design doc's chance-b
     - D5. Headless play and the sim scripts use zero event-camera time through the same `honor_timing_in_headless` switch as the orders pan. The notices are not read by combat, spells, or the AI.
     - D6. The focused tile is the victim's tile at the moment HP is lost, before a push. The focus still happens when the unit is removed or the city is captured afterward.
     - D7. Each focus notice carries `hp_lost` and `hp_after` from that hit. The floating `-N` uses `hp_lost`. The selected-unit panel stays on the live board state (it may already include end-of-turn heal) and is not rewritten to mid-hit HP.
-    - D8. The red tint flash and the floating number start when the linger starts. Their durations are view-only fractions of `camera.event_focus_linger_sec` (flash 0.25 of the linger, number the full linger). No new config key. A killed unit with no sprite left flashes the tile overlay instead. Non-focused events spawn none.
+    - D8. The red tile-overlay flash and the floating number start when the linger starts. Their durations are view-only fractions of `camera.event_focus_linger_sec` (flash 0.25 of the linger, number the full linger). No new config key. Both live under `%HitFx`, so `_refresh_board` does not clear them during the linger, including when the unit was already removed from Actors. The floating `-N` uses font size 44 with outline 12 (readable at 1280×720). Non-focused events spawn none.
 
 Decided by Bryan: engine Godot (use 4.7 stable), art is isometric 2D (2D art that reads as 3D), Civ 6-style hex map. Bryan is on macOS and plays a downloadable macOS build each milestone.
 

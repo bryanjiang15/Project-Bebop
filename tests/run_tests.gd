@@ -2,6 +2,8 @@ extends SceneTree
 
 var _passed := 0
 var _failed := 0
+## The HitFx refresh check needs one idle frame so game.tscn can _ready.
+var _deferred_left := 0
 
 const LAND_MIX_TOLERANCE := 0.02
 
@@ -44,6 +46,11 @@ func _init() -> void:
 	_test_rival_ai()
 	_test_difficulty()
 	_test_event_camera()
+	if _deferred_left == 0:
+		_finish_tests()
+
+
+func _finish_tests() -> void:
 	print("\nPassed: %d  Failed: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -5695,6 +5702,116 @@ func _event_hit_fx() -> void:
 	cam = _focus_cam(0.3, 1.5)
 	cam.enqueue([], Vector2(witness.cell))
 	_ok(not cam.playing() and cam.fx.is_empty(), "non-focused events spawn no flash and no damage number")
+	_deferred_left += 1
+	call_deferred("_event_fx_survives_refresh")
+
+
+## Hit flash and damage number parent under HitFx, so a board rebuild during
+## the linger leaves the same nodes alive until their own timers free them.
+func _event_fx_survives_refresh() -> void:
+	GameLog.directory_override = "/tmp/bebop-event-fx-logs"
+	DirAccess.make_dir_recursive_absolute("/tmp/bebop-event-fx-logs")
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	root.add_child(view)
+	# Instantiating during a deferred call still needs one frame for @onready.
+	await process_frame
+	view.set("honor_timing_in_headless", true)
+	var layer := view.get_node_or_null("%HitFx") as Node2D
+	var setup := view.get("setup") as GameSetup
+	_ok(layer != null and setup != null and not setup.players[setup.human_index].units.is_empty(), "the game view exposes HitFx and a human unit")
+	if layer == null or setup == null or setup.players[setup.human_index].units.is_empty():
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	var unit := setup.players[setup.human_index].units[0] as PlayerState.UnitState
+	var notice := {
+		"cell": unit.cell,
+		"kind": "unit",
+		"cause": GameSetup.FOCUS_ATTACK,
+		"hp_lost": 17,
+		"hp_after": 83,
+		"killed": false,
+	}
+	view.call("_play_focus_fx", notice)
+	var flash := _live_fx(layer, false)
+	var number := _live_fx(layer, true) as Label
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "linger spawns one flash and one number")
+	_ok(number != null and number.get_theme_font_size("font_size") == 44, "damage number font size is 44")
+	_ok(number != null and number.get_theme_constant("outline_size") == 12, "damage number outline is 12")
+	view.call("_refresh_board")
+	_ok(
+		is_instance_valid(flash)
+		and is_instance_valid(number)
+		and not flash.is_queued_for_deletion()
+		and not number.is_queued_for_deletion()
+		and _fx_counts(layer) == Vector2i(1, 1),
+		"refresh during linger leaves exactly one flash and one number"
+	)
+	flash.call("_process", 10.0)
+	number.call("_process", 10.0)
+	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "both finish and free normally")
+
+	var dead_cell := unit.cell
+	for player in setup.players:
+		player.units.clear()
+	view.call("_refresh_board")
+	notice = {
+		"cell": dead_cell,
+		"kind": "unit",
+		"cause": GameSetup.FOCUS_ATTACK,
+		"hp_lost": 20,
+		"hp_after": 0,
+		"killed": true,
+	}
+	view.call("_play_focus_fx", notice)
+	flash = _live_fx(layer, false)
+	number = _live_fx(layer, true) as Label
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "a killed unit still spawns one tile flash and one number")
+	view.call("_refresh_board")
+	_ok(
+		is_instance_valid(flash)
+		and is_instance_valid(number)
+		and not flash.is_queued_for_deletion()
+		and not number.is_queued_for_deletion()
+		and _fx_counts(layer) == Vector2i(1, 1),
+		"a killed unit's flash and number survive refresh"
+	)
+	flash.call("_process", 10.0)
+	number.call("_process", 10.0)
+	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "the kill FX finish and free normally")
+	view.queue_free()
+	GameLog.directory_override = ""
+	_deferred_left -= 1
+	if _deferred_left == 0:
+		_finish_tests()
+
+
+func _fx_counts(layer: Node) -> Vector2i:
+	var flashes := 0
+	var numbers := 0
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if child is Label:
+			numbers += 1
+		else:
+			flashes += 1
+	return Vector2i(flashes, numbers)
+
+
+func _live_fx(layer: Node, want_number: bool) -> Node:
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if want_number and child is Label:
+			return child
+		if not want_number and not (child is Label):
+			return child
+	return null
 
 
 func _fx_pair(cam: EventCamera, cell: Vector2i, lost: int, after: int, cause: String) -> bool:

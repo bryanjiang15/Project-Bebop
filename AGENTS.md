@@ -64,7 +64,7 @@ Rival units are drawn only while their tile is visible. A rival city is drawn on
 
 The camera starts centered on the human settler, at `camera.default_zoom`.
 
-After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. At linger start the view flashes the victim and shows a floating `-N` from the notice's `hp_lost`. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
+After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. At linger start the view flashes the tile (`hit_flash.tscn`) and shows a floating `-N` (`damage_number.tscn`, font size 44) from the notice's `hp_lost`, both under `%HitFx` so a board refresh does not wipe them. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
 
 ## Movement and founding
 
