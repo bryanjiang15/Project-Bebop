@@ -5322,6 +5322,7 @@ func _test_event_camera() -> void:
 	_event_spells()
 	_event_terrain()
 	_event_timing()
+	_event_hit_fx()
 
 
 func _event_attacks() -> void:
@@ -5336,11 +5337,13 @@ func _event_attacks() -> void:
 	game = _blank_setup()
 	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
 	rival = _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var struck_before := human.hp
 	_ok(game.fog.unit_visible(0, human.cell), "the human unit's tile starts visible")
 	_ok(game.use_ability(rival, "strike", human.cell) == "", "a rival strike on a visible human unit resolves")
 	var notices := game.take_focus_notices()
 	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_ATTACK, human.cell, "unit"), "a visible human unit queues an attack focus")
 	_ok(not bool(notices[0]["killed"]), "a surviving hit is not marked killed")
+	_ok(int(notices[0]["hp_lost"]) == struck_before - human.hp and int(notices[0]["hp_after"]) == human.hp, "the attack notice stores the hit's HP loss")
 
 	game = _blank_setup()
 	var witness := _fighter(game, 0, "warrior", Vector2i(10, 8))
@@ -5444,6 +5447,7 @@ func _event_spells() -> void:
 	var notices := game.take_focus_notices()
 	_ok(notices.size() == 1 and _notice_is(notices[0], GameSetup.FOCUS_TERRAIN, near.cell, "unit"), "the following volcanic tick focuses as terrain")
 	_ok(near.hp == near_before - game.config.volcanic_damage, "the tick is the shipped volcanic damage")
+	_ok(int(notices[0]["hp_lost"]) == game.config.volcanic_damage and int(notices[0]["hp_after"]) == near.hp, "the terrain notice stores the tick's HP loss")
 
 	game = _blank_setup()
 	settler = game.spawn_unit(0, "settler", Vector2i(6, 8))
@@ -5626,6 +5630,87 @@ func _event_timing() -> void:
 	home = Vector2(1, 1)
 	cam.enqueue([{"cell": Vector2i(5, 1), "batch": 1, "seq": 1}], home)
 	_ok(not cam.playing() and cam.position().is_equal_approx(home), "zero durations do not hold the camera")
+
+
+func _event_hit_fx() -> void:
+	var game := _blank_setup()
+	var human := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var rival := _fighter(game, 1, "warrior", Vector2i(11, 8))
+	var before := human.hp
+	_ok(game.use_ability(rival, "strike", human.cell) == "", "the focused attack for FX resolves")
+	var lost := before - human.hp
+	var after := human.hp
+	var notices := game.take_focus_notices()
+	_ok(notices.size() == 1 and int(notices[0]["hp_lost"]) == lost and int(notices[0]["hp_after"]) == after, "the attack notice carries the hit HP")
+	var cam := _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(cam.phase() == "linger", "the attack linger has started")
+	_ok(_fx_pair(cam, human.cell, lost, after, GameSetup.FOCUS_ATTACK), "a focused attack spawns one flash and one damage number with the hit N")
+	_drain_focus(cam)
+
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	game.map.set_land(human.cell, "volcanic")
+	before = human.hp
+	game.end_turn()
+	# A full-HP idle warrior heals for 0, then takes volcanic damage, so live HP
+	# matches hp_after. The floating number still reads the tick's hp_lost.
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1, "the volcanic tick queues one focus")
+	_ok(int(notices[0]["hp_lost"]) == game.config.volcanic_damage and int(notices[0]["hp_after"]) == before - game.config.volcanic_damage, "the terrain notice stores the tick's HP loss")
+	_ok(human.hp == int(notices[0]["hp_after"]), "the live unit HP matches hp_after when heal was a no-op")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(_fx_pair(cam, human.cell, game.config.volcanic_damage, int(notices[0]["hp_after"]), GameSetup.FOCUS_TERRAIN), "a focused terrain hit spawns one flash and one damage number with the tick N")
+	_drain_focus(cam)
+
+	# Heal-then-volcanic: the panel would show the healed-then-hit live HP; the
+	# floating number must still show the tick's loss, not the net change.
+	game = _blank_setup()
+	human = _fighter(game, 0, "warrior", Vector2i(10, 8))
+	human.hp = human.max_hp - game.config.unit_heal
+	human.acted = false
+	human.order = ""
+	game.map.set_land(human.cell, "volcanic")
+	var wounded_before := human.hp
+	game.end_turn()
+	notices = game.take_focus_notices()
+	_ok(notices.size() == 1 and int(notices[0]["hp_lost"]) == game.config.volcanic_damage, "heal does not change the tick's hp_lost")
+	_ok(human.hp == wounded_before, "heal then volcanic nets zero on a unit missing exactly the heal amount")
+	_ok(int(notices[0]["hp_after"]) == human.hp, "hp_after is the HP right after the tick")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue(notices, Vector2(0, 8))
+	cam.advance(0.3)
+	_ok(_fx_pair(cam, human.cell, game.config.volcanic_damage, human.hp, GameSetup.FOCUS_TERRAIN), "the floating N is the tick loss, not the net HP change")
+	_drain_focus(cam)
+
+	game = _blank_setup()
+	var witness := _fighter(game, 0, "warrior", Vector2i(10, 8))
+	var left := _fighter(game, 1, "warrior", Vector2i(12, 8))
+	var right := _fighter(game, 2, "warrior", Vector2i(13, 8))
+	_ok(game.use_ability(right, "strike", left.cell) == "", "the non-focused AI fight resolves")
+	_ok(game.take_focus_notices().is_empty(), "AI against AI still queues no focus")
+	cam = _focus_cam(0.3, 1.5)
+	cam.enqueue([], Vector2(witness.cell))
+	_ok(not cam.playing() and cam.fx.is_empty(), "non-focused events spawn no flash and no damage number")
+
+
+func _fx_pair(cam: EventCamera, cell: Vector2i, lost: int, after: int, cause: String) -> bool:
+	if cam.fx.size() != 2:
+		return false
+	var flash: Dictionary = cam.fx[0]
+	var number: Dictionary = cam.fx[1]
+	if str(flash["type"]) != "flash" or str(number["type"]) != "damage":
+		return false
+	if flash["cell"] != cell or number["cell"] != cell:
+		return false
+	if int(flash["hp_lost"]) != lost or int(number["hp_lost"]) != lost:
+		return false
+	if int(flash["hp_after"]) != after or int(number["hp_after"]) != after:
+		return false
+	return str(flash["cause"]) == cause and str(number["cause"]) == cause
 
 
 func _fighter(game: GameSetup, player: int, type: String, cell: Vector2i) -> PlayerState.UnitState:

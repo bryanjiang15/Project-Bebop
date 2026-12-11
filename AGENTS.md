@@ -10,7 +10,7 @@ Notion is the source of truth for design. Copies live in `docs/`. If the brief a
 scenes/           main_menu.tscn, game.tscn, victory.tscn, defeat.tscn
 scenes/ui/        menu_button.tscn (instanced buttons), queue_row.tscn, spell_button.tscn, ability_button.tscn
 scenes/actors/    unit.tscn (instanced once per visible unit), hp_bar.tscn
-scenes/view/      move_highlight.tscn, city_marker.tscn, border_segment.tscn, building_marker.tscn, construction_marker.tscn
+scenes/view/      move_highlight.tscn, city_marker.tscn, border_segment.tscn, building_marker.tscn, construction_marker.tscn, hit_flash.tscn, damage_number.tscn
 scripts/core/     RefCounted rules: hex.gd, game_config.gd, map_state.gd, map_generator.gd, player_state.gd, fog_state.gd, game_setup.gd, pathfinder.gd, map_city.gd, city_rules.gd, combat.gd, spells.gd, score.gd, match_result.gd, game_log.gd, rival_ai.gd
 scripts/view/     rendering and input, including fog_overlay.gd and event_camera.gd
 config/game_config.json
@@ -64,7 +64,7 @@ Rival units are drawn only while their tile is visible. A rival city is drawn on
 
 The camera starts centered on the human settler, at `camera.default_zoom`.
 
-After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
+After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. At linger start the view flashes the victim and shows a floating `-N` from the notice's `hp_lost`. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
 
 ## Movement and founding
 

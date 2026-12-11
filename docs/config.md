@@ -93,7 +93,7 @@ These stay in code:
 - Reject and reason strings, and the order ids `skip` and `fortify`. `MatchResult.REASON_SCORE` is the string `Turn 50 score`.
 - Map-generator hash and noise constants, and the seed mix in `GameSetup`.
 - Hex geometry that matches the TileMapLayer, including the stacked-row ratio in `Hex`.
-- View-only numbers in `scripts/view/game_view.gd`: click slop, highlight and land tints, done-alpha 0.55, HP bar geometry, scene preloads.
+- View-only numbers in `scripts/view/game_view.gd`: click slop, highlight and land tints, done-alpha 0.55, HP bar geometry, scene preloads, and the hit-flash / damage-number fractions of `camera.event_focus_linger_sec`.
 - Control layout, which stays in `.tscn` files.
 - The "at least 1 AP" gate on Found and Fortify. Each ability already has `abilities.<id>.ap_cost`. There is no second global minimum.
 - One hex past `city.border_max_radius` in the AI's "near my city" spell check. That is the rule, not its own key.

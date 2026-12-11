@@ -873,11 +873,14 @@ func _apply_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.Unit
 func _spend_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.UnitState, damage: int, counter: int) -> bool:
 	var cell := defender.cell
 	var owner := defender.owner
+	var before := defender.hp
 	var civilian := not config.unit(defender.unit_type).combatant
 	if not civilian:
 		defender.hp = maxi(0, defender.hp - damage)
 	attacker.hp = maxi(0, attacker.hp - counter)
 	var removed := civilian or defender.hp <= 0
+	var after := 0 if removed else defender.hp
+	var lost := damage if civilian else before - after
 	if civilian:
 		_remove_unit(defender)
 	else:
@@ -885,7 +888,7 @@ func _spend_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.Unit
 	# The defender's tile, before a later push. A rival's attack on the human.
 	# The attacker's counter is not a separate focus.
 	if removed or (not civilian and damage > 0):
-		_note_focus(FOCUS_ATTACK, cell, owner, "unit", removed)
+		_note_focus(FOCUS_ATTACK, cell, owner, "unit", removed, lost, after)
 	return removed
 
 
@@ -939,7 +942,7 @@ func _spend_city_hit(attacker: PlayerState.UnitState, ability: GameConfig.Abilit
 	city.attacked = true
 	attacker.hp = maxi(0, attacker.hp - counter)
 	if city.hp < before:
-		_note_focus(FOCUS_ATTACK, city.cell, city.player, "city", city.hp <= 0)
+		_note_focus(FOCUS_ATTACK, city.cell, city.player, "city", city.hp <= 0, before - city.hp, city.hp)
 
 
 ## ap_cost was already checked. A damage ability spends the rest of the turn.
@@ -1930,7 +1933,7 @@ func _apply_volcanic_damage() -> void:
 			if unit.max_hp <= 0:
 				if config.volcanic_can_kill:
 					doomed.append(unit)
-					_note_focus(FOCUS_TERRAIN, cell, owner, "unit", true)
+					_note_focus(FOCUS_TERRAIN, cell, owner, "unit", true, config.volcanic_damage, 0)
 				continue
 			var before := unit.hp
 			var next := maxi(0, unit.hp - config.volcanic_damage)
@@ -1941,7 +1944,7 @@ func _apply_volcanic_damage() -> void:
 				if unit.hp <= 0:
 					doomed.append(unit)
 			if unit.hp < before:
-				_note_focus(FOCUS_TERRAIN, cell, owner, "unit", unit.hp <= 0)
+				_note_focus(FOCUS_TERRAIN, cell, owner, "unit", unit.hp <= 0, before - unit.hp, unit.hp)
 	var owners: Array[int] = []
 	for unit in doomed:
 		if not owners.has(unit.owner):
@@ -1964,7 +1967,17 @@ func _open_focus_batch() -> void:
 
 
 ## Human victim on a tile the human can see right now. Anyone else's hit is dropped.
-func _note_focus(cause: String, cell: Vector2i, owner: int, kind: String, killed: bool) -> void:
+## hp_lost / hp_after are the values at the hit, so the view's flash and number
+## do not read end-of-turn heal that runs after the notice is recorded.
+func _note_focus(
+	cause: String,
+	cell: Vector2i,
+	owner: int,
+	kind: String,
+	killed: bool,
+	hp_lost: int,
+	hp_after: int
+) -> void:
 	if owner != human_index or not _human_sees(cell):
 		return
 	_focus_seq += 1
@@ -1974,6 +1987,8 @@ func _note_focus(cause: String, cell: Vector2i, owner: int, kind: String, killed
 		"owner": owner,
 		"kind": kind,
 		"killed": killed,
+		"hp_lost": hp_lost,
+		"hp_after": hp_after,
 		"batch": _focus_batch,
 		"seq": _focus_seq,
 	})
@@ -2020,9 +2035,11 @@ func _spell_watch(cells: Array) -> Array[Dictionary]:
 func _note_spell_watch(rows: Array[Dictionary]) -> void:
 	_open_focus_batch()
 	for row in rows:
+		var before := int(row["hp"])
 		var now := _watched_hp(row)
-		if now < int(row["hp"]):
-			_note_focus(FOCUS_SPELL, row["cell"], int(row["owner"]), str(row["kind"]), now <= 0)
+		if now < before:
+			var after := 0 if now < 0 else now
+			_note_focus(FOCUS_SPELL, row["cell"], int(row["owner"]), str(row["kind"]), now <= 0, before - after, after)
 
 
 func _watched_hp(row: Dictionary) -> int:

@@ -50,6 +50,12 @@ const _SPELL_SCENE: PackedScene = preload("res://scenes/ui/spell_button.tscn")
 const _ABILITY_SCENE: PackedScene = preload("res://scenes/ui/ability_button.tscn")
 const _BUILDING_SCENE: PackedScene = preload("res://scenes/view/building_marker.tscn")
 const _CONSTRUCTION_SCENE: PackedScene = preload("res://scenes/view/construction_marker.tscn")
+const _HIT_FLASH_SCENE: PackedScene = preload("res://scenes/view/hit_flash.tscn")
+const _DAMAGE_NUMBER_SCENE: PackedScene = preload("res://scenes/view/damage_number.tscn")
+## View-only. Flash and number stay inside camera.event_focus_linger_sec.
+const _HIT_FLASH_FRAC := 0.25
+const _DAMAGE_NUMBER_FRAC := 1.0
+const _HIT_FLASH_TINT := Color(1.0, 0.35, 0.28, 1.0)
 const _UNIT_ART := {
 	"settler": ["res://assets/art/unit_settler.png", "res://assets/art/unit_settler_mask.png"],
 	"scout": ["res://assets/art/unit_scout.png", "res://assets/art/unit_scout_mask.png"],
@@ -89,6 +95,9 @@ var _holding_result: bool = false
 ## Bumped to drop a pause or pan that the player interrupted.
 var _advance_serial: int = 0
 var _pan_tween: Tween
+## Live focus FX under Actors. Cleared between events and when the board rebuilds.
+var _focus_fx: Array[Node] = []
+var _focus_flash_tween: Tween
 ## Headless play stays instant so the suite does not wait. A test sets this to
 ## use camera.auto_advance_delay_sec and camera.pan_sec.
 var honor_timing_in_headless: bool = false
@@ -959,6 +968,7 @@ func _paint_map() -> void:
 
 
 func _refresh_actors() -> void:
+	_clear_focus_fx()
 	_clear(_actors)
 	var viewer := _config.human_index
 	for city in setup.cities:
@@ -1181,10 +1191,12 @@ func _start_focus(then_opening: bool) -> bool:
 	if linger <= 0.0 and pan <= 0.0:
 		return false
 	_cancel_advance()
+	_clear_focus_fx()
 	_events.linger_sec = linger
 	_events.pan_sec = pan
 	_events.pos_of = Callable(self, "_focus_point")
 	_events.cell_of = Callable(self, "_cell_under_camera")
+	_events.on_linger = Callable(self, "_play_focus_fx")
 	_holding_result = setup.result != null
 	_opening_after_focus = then_opening and setup.result == null
 	_events.enqueue(notices, _camera.position)
@@ -1193,6 +1205,8 @@ func _start_focus(then_opening: bool) -> bool:
 
 
 func _after_focus() -> void:
+	_clear_focus_fx()
+	_events.on_linger = Callable()
 	var open := _opening_after_focus
 	_opening_after_focus = false
 	_holding_result = false
@@ -1202,6 +1216,78 @@ func _after_focus() -> void:
 	if open:
 		_select_opening_item()
 	_refresh_board()
+
+
+## Flash and floating "-N" at linger start. N is hp_lost from the notice, not
+## the live HP bar (which may already include end-of-turn heal).
+func _play_focus_fx(notice: Dictionary) -> void:
+	_clear_focus_fx()
+	if _actors == null or _map == null or _config == null:
+		return
+	var cell: Vector2i = notice["cell"]
+	var lost := int(notice.get("hp_lost", 0))
+	var linger := _timing_seconds(_config.camera_event_focus_linger_sec)
+	var flash_sec := minf(linger * _HIT_FLASH_FRAC, linger)
+	var number_sec := minf(linger * _DAMAGE_NUMBER_FRAC, linger)
+	var target := _focus_target(notice)
+	if target != null:
+		_flash_sprite(target, flash_sec)
+	else:
+		# Killed units are already gone from Actors; flash the tile instead.
+		var flash := _HIT_FLASH_SCENE.instantiate() as Node2D
+		flash.position = _map.map_to_local(cell)
+		if _highlight_origin != Vector2.ZERO:
+			flash.get_node("Tint").offset = _highlight_origin
+		_actors.add_child(flash)
+		_focus_fx.append(flash)
+		flash.play(flash_sec)
+	if lost <= 0:
+		return
+	var number := _DAMAGE_NUMBER_SCENE.instantiate() as Label
+	number.position = _map.map_to_local(cell)
+	_actors.add_child(number)
+	_focus_fx.append(number)
+	number.play(lost, number_sec)
+
+
+func _focus_target(notice: Dictionary) -> CanvasItem:
+	if setup == null or _actors == null:
+		return null
+	var cell: Vector2i = notice["cell"]
+	if str(notice.get("kind", "")) == "city":
+		for city in setup.cities:
+			if city.cell != cell:
+				continue
+			var marker := _actors.get_node_or_null("City_%d" % city.id) as Node2D
+			if marker == null:
+				return null
+			return marker.get_node_or_null("Sprite") as CanvasItem
+		return null
+	for player in setup.players:
+		for unit in player.units:
+			if unit.cell != cell:
+				continue
+			return _actors.get_node_or_null("Unit_%d" % unit.id) as CanvasItem
+	return null
+
+
+func _flash_sprite(target: CanvasItem, seconds: float) -> void:
+	if _focus_flash_tween != null:
+		_focus_flash_tween.kill()
+	var base := target.modulate
+	target.modulate = _HIT_FLASH_TINT
+	_focus_flash_tween = create_tween()
+	_focus_flash_tween.tween_property(target, "modulate", base, maxf(seconds, 0.01))
+
+
+func _clear_focus_fx() -> void:
+	if _focus_flash_tween != null:
+		_focus_flash_tween.kill()
+		_focus_flash_tween = null
+	for node in _focus_fx:
+		if is_instance_valid(node):
+			node.queue_free()
+	_focus_fx.clear()
 
 
 func _focus_point(cell: Vector2i) -> Vector2:

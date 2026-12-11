@@ -11,10 +11,15 @@ var pan_sec: float = 0.0
 ## Tests leave these empty and treat the cell as its own position.
 var pos_of: Callable = Callable()
 var cell_of: Callable = Callable()
+## Called once when linger starts for a notice. The view spawns flash and number.
+var on_linger: Callable = Callable()
 ## Cells this sequence has focused, in play order.
 var played: Array[Vector2i] = []
+## Flash and damage-number records, one pair per focused linger. Tests read this.
+var fx: Array[Dictionary] = []
 
 var _queue: Array[Dictionary] = []
+var _notice: Dictionary = {}
 var _saved: Vector2 = Vector2.ZERO
 var _current: Vector2 = Vector2.ZERO
 var _from: Vector2 = Vector2.ZERO
@@ -40,6 +45,10 @@ func position() -> Vector2:
 	return _current
 
 
+func notice() -> Dictionary:
+	return _notice.duplicate()
+
+
 ## Ignored while a sequence is playing, including the pan back.
 func try_pan(delta: Vector2) -> bool:
 	if playing():
@@ -57,6 +66,7 @@ func enqueue(notices: Array, camera_pos: Vector2) -> void:
 		_saved = camera_pos
 		_current = camera_pos
 		played = []
+		fx = []
 	for notice in notices:
 		_queue.append((notice as Dictionary).duplicate())
 	if starting:
@@ -95,22 +105,25 @@ func _complete_phase() -> void:
 	if _phase == "pan":
 		_current = _goal
 		_begin("linger", linger_sec, _current)
+		_emit_linger_fx()
 	elif _phase == "linger":
 		_start_next()
 	elif _phase == "return":
 		_current = _saved
 		_phase = ""
 		_phase_left = 0.0
+		_notice = {}
 
 
 func _start_next() -> void:
 	if _queue.is_empty():
+		_notice = {}
 		var back := 0.0 if _current.is_equal_approx(_saved) else pan_sec
 		_begin("return", back, _saved)
 		return
 	_sort_head_batch()
-	var notice: Dictionary = _queue.pop_front()
-	var cell: Vector2i = notice["cell"]
+	_notice = _queue.pop_front()
+	var cell: Vector2i = _notice["cell"]
 	played.append(cell)
 	var goal := _point(cell)
 	var dur := 0.0 if _current.is_equal_approx(goal) else pan_sec
@@ -151,6 +164,34 @@ func _begin(next_phase: String, duration: float, goal: Vector2) -> void:
 	_phase_left = maxf(duration, 0.0)
 	if _phase_left <= 0.0:
 		_current = goal
+
+
+## One flash and one damage number per focused linger. Non-focused hits never
+## reach this queue, so they spawn none.
+func _emit_linger_fx() -> void:
+	if _notice.is_empty():
+		return
+	var lost := int(_notice.get("hp_lost", 0))
+	var after := int(_notice.get("hp_after", 0))
+	var cell: Vector2i = _notice["cell"]
+	fx.append({
+		"type": "flash",
+		"cell": cell,
+		"hp_lost": lost,
+		"hp_after": after,
+		"kind": str(_notice.get("kind", "")),
+		"cause": str(_notice.get("cause", "")),
+	})
+	fx.append({
+		"type": "damage",
+		"cell": cell,
+		"hp_lost": lost,
+		"hp_after": after,
+		"kind": str(_notice.get("kind", "")),
+		"cause": str(_notice.get("cause", "")),
+	})
+	if on_linger.is_valid():
+		on_linger.call(_notice.duplicate())
 
 
 func _place() -> void:
