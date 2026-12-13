@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/view/hit_flash.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/art/tile_highlight.png" id="2_tex"]
+
+[node name="HitFlash" type="Node2D"]
+z_index = 20
+script = ExtResource("1_script")
+
+[node name="Tint" type="Sprite2D" parent="."]
+modulate = Color(1, 0.2, 0.15, 0.7)
+centered = true
+texture = ExtResource("2_tex")

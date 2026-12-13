@@ -50,6 +50,11 @@ const _SPELL_SCENE: PackedScene = preload("res://scenes/ui/spell_button.tscn")
 const _ABILITY_SCENE: PackedScene = preload("res://scenes/ui/ability_button.tscn")
 const _BUILDING_SCENE: PackedScene = preload("res://scenes/view/building_marker.tscn")
 const _CONSTRUCTION_SCENE: PackedScene = preload("res://scenes/view/construction_marker.tscn")
+const _HIT_FLASH_SCENE: PackedScene = preload("res://scenes/view/hit_flash.tscn")
+const _DAMAGE_NUMBER_SCENE: PackedScene = preload("res://scenes/view/damage_number.tscn")
+## View-only. Flash and number stay inside camera.event_focus_linger_sec.
+const _HIT_FLASH_FRAC := 0.25
+const _DAMAGE_NUMBER_FRAC := 1.0
 const _UNIT_ART := {
 	"settler": ["res://assets/art/unit_settler.png", "res://assets/art/unit_settler_mask.png"],
 	"scout": ["res://assets/art/unit_scout.png", "res://assets/art/unit_scout_mask.png"],
@@ -80,9 +85,18 @@ var _end_anchor_kind: String = ""
 var _end_anchor_id: int = -1
 ## True while rival turns run. Input and buttons do nothing until they finish.
 var _rivals_acting: bool = false
+## Damage focuses. Headless time stays zero unless honor_timing_in_headless.
+var _events := EventCamera.new()
+## After the focus returns, select the unit or city that needs orders.
+var _opening_after_focus: bool = false
+## A finished match stays on the board until the focus returns.
+var _holding_result: bool = false
 ## Bumped to drop a pause or pan that the player interrupted.
 var _advance_serial: int = 0
 var _pan_tween: Tween
+## Live focus FX under HitFx. Cleared between events and after the focus ends.
+## Board refresh rebuilds Actors only, so the linger flash and number stay.
+var _focus_fx: Array[Node] = []
 ## Headless play stays instant so the suite does not wait. A test sets this to
 ## use camera.auto_advance_delay_sec and camera.pan_sec.
 var honor_timing_in_headless: bool = false
@@ -100,6 +114,7 @@ var _leaving: bool = false
 @onready var _moves: Node2D = %MoveHighlights
 @onready var _borders: Node2D = %Borders
 @onready var _actors: Node2D = %Actors
+@onready var _hit_fx: Node2D = %HitFx
 @onready var _turn_label: Label = %TurnLabel
 @onready var _mana_label: Label = %ManaLabel
 @onready var _score_0: Label = %Score0
@@ -164,7 +179,9 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _config == null or setup == null or _leaving or _rivals_acting or setup.result != null:
+	if _focus_playing():
+		return
+	if _config == null or setup == null or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	if event.is_action_pressed("toggle_menu"):
 		if _armed():
@@ -236,7 +253,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _config == null or setup == null or _rivals_acting:
+	if _config == null or setup == null:
+		return
+	if _focus_playing():
+		_events.advance(delta)
+		_camera.position = _events.position()
+		if not _focus_playing():
+			_after_focus()
+		return
+	if _rivals_acting:
 		return
 	var dir := Vector2.ZERO
 	if Input.is_action_pressed("pan_left"):
@@ -253,7 +278,7 @@ func _process(delta: float) -> void:
 
 
 func _on_end_turn_pressed() -> void:
-	if setup == null or _leaving or _rivals_acting or setup.result != null:
+	if setup == null or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	_cancel_advance()
 	_spell_id = ""
@@ -286,20 +311,22 @@ func _finish_end_turn() -> void:
 	_end_confirm = false
 	_end_anchor_kind = ""
 	_end_anchor_id = -1
-	# Headless and the live game both apply rival actions in this call.
-	# The start-of-turn pick below is the only camera motion.
+	# Rivals and the turn resolve immediately. The focus, if any, plays after.
 	_rivals_acting = true
 	setup.play_rivals()
 	_rivals_acting = false
 	if setup.result == null:
 		setup.end_turn()
+	if _start_focus(true):
+		_refresh_board()
+		return
 	if setup.result == null:
 		_select_opening_item()
 	_refresh_board()
 
 
 func _on_next_unit_pressed() -> void:
-	if setup == null or _menu.visible or _leaving or _rivals_acting or setup.result != null:
+	if setup == null or _menu.visible or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	var next := setup.next_item_needing_orders(
 		setup.human_index, _orders_after_kind(), _orders_after_id()
@@ -314,7 +341,7 @@ func _on_next_unit_pressed() -> void:
 
 
 func _on_skip_pressed() -> void:
-	if setup == null or _menu.visible or _leaving or _rivals_acting or setup.result != null:
+	if setup == null or _menu.visible or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	var unit := _selected_unit()
 	if unit == null:
@@ -335,7 +362,7 @@ func _on_skip_pressed() -> void:
 
 
 func _on_fortify_pressed() -> void:
-	if setup == null or _menu.visible or _leaving or _rivals_acting or setup.result != null:
+	if setup == null or _menu.visible or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	var unit := _selected_unit()
 	if unit == null:
@@ -355,7 +382,7 @@ func _on_fortify_pressed() -> void:
 
 
 func _on_found_city_pressed() -> void:
-	if setup == null or _menu.visible or _leaving or _rivals_acting or setup.result != null:
+	if setup == null or _menu.visible or _leaving or _rivals_acting or _focus_playing() or setup.result != null:
 		return
 	var unit := _selected_unit()
 	if unit == null or not setup.can_found(unit).is_empty():
@@ -376,18 +403,24 @@ func _on_found_city_pressed() -> void:
 
 
 func _on_menu_pressed() -> void:
+	if _focus_playing():
+		return
 	_menu.visible = not _menu.visible
 	if _menu.visible:
 		_cancel_targeting()
 
 
 func _on_restart_pressed() -> void:
+	if _focus_playing():
+		return
 	if GameConfig.load_file() == null:
 		return
 	get_tree().reload_current_scene()
 
 
 func _on_main_menu_pressed() -> void:
+	if _focus_playing():
+		return
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
@@ -453,7 +486,7 @@ func _move_at_screen(screen: Vector2) -> void:
 
 
 func _refresh_board() -> void:
-	if setup != null and setup.result != null:
+	if setup != null and setup.result != null and not _holding_result:
 		_show_result()
 		return
 	_drop_lost_city_selection()
@@ -1140,6 +1173,99 @@ func _clamp_camera() -> void:
 	_camera.position = pos
 
 
+func _focus_playing() -> bool:
+	return _events != null and _events.playing()
+
+
+## True while the camera is visiting damage. Zero headless time drains the
+## notices and leaves the camera where it is.
+func _start_focus(then_opening: bool) -> bool:
+	if setup == null or _events == null or _config == null:
+		return false
+	var notices := setup.take_focus_notices()
+	if notices.is_empty():
+		return false
+	var linger := _timing_seconds(_config.camera_event_focus_linger_sec)
+	var pan := _timing_seconds(_config.camera_event_focus_pan_sec)
+	if linger <= 0.0 and pan <= 0.0:
+		return false
+	_cancel_advance()
+	_clear_focus_fx()
+	_events.linger_sec = linger
+	_events.pan_sec = pan
+	_events.pos_of = Callable(self, "_focus_point")
+	_events.cell_of = Callable(self, "_cell_under_camera")
+	_events.on_linger = Callable(self, "_play_focus_fx")
+	_holding_result = setup.result != null
+	_opening_after_focus = then_opening and setup.result == null
+	_events.enqueue(notices, _camera.position)
+	_camera.position = _events.position()
+	return _events.playing()
+
+
+func _after_focus() -> void:
+	_clear_focus_fx()
+	_events.on_linger = Callable()
+	var open := _opening_after_focus
+	_opening_after_focus = false
+	_holding_result = false
+	if setup != null and setup.result != null:
+		_refresh_board()
+		return
+	if open:
+		_select_opening_item()
+	_refresh_board()
+
+
+## Flash and floating "-N" at linger start. N is hp_lost from the notice, not
+## the live HP bar (which may already include end-of-turn heal). Both parent
+## under HitFx so a board refresh during the linger does not wipe them, including
+## the tile flash when the unit was already removed from Actors.
+func _play_focus_fx(notice: Dictionary) -> void:
+	_clear_focus_fx()
+	if _hit_fx == null or _map == null or _config == null:
+		return
+	var cell: Vector2i = notice["cell"]
+	var lost := int(notice.get("hp_lost", 0))
+	var linger := _timing_seconds(_config.camera_event_focus_linger_sec)
+	var flash_sec := minf(linger * _HIT_FLASH_FRAC, linger)
+	var number_sec := minf(linger * _DAMAGE_NUMBER_FRAC, linger)
+	var flash := _HIT_FLASH_SCENE.instantiate() as Node2D
+	flash.position = _map.map_to_local(cell)
+	if _highlight_origin != Vector2.ZERO:
+		flash.get_node("Tint").offset = _highlight_origin
+	_hit_fx.add_child(flash)
+	_focus_fx.append(flash)
+	flash.play(flash_sec)
+	if lost <= 0:
+		return
+	var number := _DAMAGE_NUMBER_SCENE.instantiate() as Label
+	number.position = _map.map_to_local(cell)
+	_hit_fx.add_child(number)
+	_focus_fx.append(number)
+	number.play(lost, number_sec)
+
+
+func _clear_focus_fx() -> void:
+	for node in _focus_fx:
+		if is_instance_valid(node):
+			node.queue_free()
+	_focus_fx.clear()
+
+
+func _focus_point(cell: Vector2i) -> Vector2:
+	var saved := _camera.position
+	_camera.position = _map.map_to_local(cell)
+	_clamp_camera()
+	var goal := _camera.position
+	_camera.position = saved
+	return goal
+
+
+func _cell_under_camera(pos: Vector2) -> Vector2i:
+	return _map.local_to_map(pos)
+
+
 func _zoom(direction: int) -> void:
 	var z := _camera.zoom.x + _config.camera_zoom_step * float(direction)
 	z = clampf(z, _config.camera_min_zoom, _config.camera_max_zoom)
@@ -1350,7 +1476,7 @@ func _on_cancel_place_pressed() -> void:
 
 
 func _choose_build(item_id: String) -> void:
-	if setup == null or _menu.visible or _rivals_acting:
+	if setup == null or _menu.visible or _rivals_acting or _focus_playing():
 		return
 	_cancel_targeting()
 	var city := _selected_city()
@@ -1391,14 +1517,14 @@ func _try_place(cell: Vector2i) -> void:
 
 
 func _on_queue_move(index: int, delta: int) -> void:
-	if setup == null or _menu.visible or _rivals_acting:
+	if setup == null or _menu.visible or _rivals_acting or _focus_playing():
 		return
 	setup.move_queue(_panel_city(), index, delta)
 	call_deferred("_refresh_after_queue")
 
 
 func _on_queue_cancel(index: int) -> void:
-	if setup == null or _menu.visible or _rivals_acting:
+	if setup == null or _menu.visible or _rivals_acting or _focus_playing():
 		return
 	setup.cancel_queue(_panel_city(), index)
 	call_deferred("_refresh_after_queue")
@@ -1553,7 +1679,7 @@ func _paint_spell_button(button: Button, spell_id: String) -> void:
 
 
 func _on_spell_pressed(spell_id: String) -> void:
-	if setup == null or _menu.visible or _rivals_acting:
+	if setup == null or _menu.visible or _rivals_acting or _focus_playing():
 		return
 	if not setup.spell_block_reason(setup.human_index, spell_id).is_empty():
 		return
@@ -1611,6 +1737,8 @@ func _cast_at_screen(screen: Vector2) -> void:
 			_hovered = cell
 			_hover_local = local
 		_refresh_board()
+		if _start_focus(false):
+			_refresh_board()
 		if setup.map.in_bounds(cell):
 			_highlight.clear()
 			_highlight.set_cell(cell, _HIGHLIGHT_SOURCE, Vector2i.ZERO)
@@ -1890,7 +2018,7 @@ func _paint_bar_button(button: Button, state: String, reason: String, targeting:
 
 
 func _on_ability_pressed(ability_id: String) -> void:
-	if setup == null or _menu.visible or _rivals_acting:
+	if setup == null or _menu.visible or _rivals_acting or _focus_playing():
 		return
 	var unit := _selected_unit()
 	if unit == null or not setup.ability_block_reason(unit, ability_id).is_empty():

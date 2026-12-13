@@ -38,6 +38,9 @@ const ORDER_SKIP := "skip"
 const ORDER_FORTIFY := "fortify"
 const REASON_OVER := "The game is over"
 const NO_CELL := Vector2i(-999999, -999999)
+const FOCUS_ATTACK := "attack"
+const FOCUS_SPELL := "spell"
+const FOCUS_TERRAIN := "terrain"
 ## Kinds for `items_needing_orders` / `next_item_needing_orders`. Unit ids and
 ## city ids are separate counters; the kind keeps them apart.
 const ORDERS_UNIT := "unit"
@@ -71,6 +74,10 @@ var _spell_notice_turn: int = -1
 var _resolving_turn: bool = false
 ## True after a player was just marked eliminated, until the outcome is judged.
 var _eliminated_now: bool = false
+## Damage the view may pan to. Combat does not read this. Drained by take_focus_notices.
+var _focus_notices: Array[Dictionary] = []
+var _focus_batch: int = 0
+var _focus_seq: int = 0
 ## Menu choice. Empty until the main menu sets it. Not written to disk.
 ## A new process starts empty, so the game opens on difficulty.default.
 static var chosen_difficulty: String = ""
@@ -843,6 +850,7 @@ func _city_target_reason(attacker: PlayerState.UnitState, city: MapCity) -> Stri
 
 
 func _apply_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.UnitState, preview: Dictionary) -> void:
+	_open_focus_batch()
 	var defender_owner := defender.owner
 	var attacker_owner := attacker.owner
 	var defender_removed := _spend_unit_hit(attacker, defender, int(preview["damage"]), int(preview["counter"]))
@@ -863,21 +871,31 @@ func _apply_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.Unit
 ## HP and removal only. The caller refreshes fog and checks elimination.
 ## A civilian is removed without an HP pool. Returns true when the defender is gone.
 func _spend_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.UnitState, damage: int, counter: int) -> bool:
+	var cell := defender.cell
+	var owner := defender.owner
+	var before := defender.hp
 	var civilian := not config.unit(defender.unit_type).combatant
 	if not civilian:
 		defender.hp = maxi(0, defender.hp - damage)
 	attacker.hp = maxi(0, attacker.hp - counter)
 	var removed := civilian or defender.hp <= 0
+	var after := 0 if removed else defender.hp
+	var lost := damage if civilian else before - after
 	if civilian:
 		_remove_unit(defender)
 	else:
 		_remove_if_dead(defender)
+	# The defender's tile, before a later push. A rival's attack on the human.
+	# The attacker's counter is not a separate focus.
+	if removed or (not civilian and damage > 0):
+		_note_focus(FOCUS_ATTACK, cell, owner, "unit", removed, lost, after)
 	return removed
 
 
 ## Every hit uses the damage stored on the plan, which was read before any HP changed.
 ## An enemy city takes that damage and stays on its tile. The attacker does not step onto an emptied tile.
 func _apply_radius_hits(attacker: PlayerState.UnitState, ability: GameConfig.AbilityStats, hits: Array) -> void:
+	_open_focus_batch()
 	var removed: Array[int] = []
 	for item in hits:
 		var hit := item as Dictionary
@@ -903,6 +921,7 @@ func _apply_radius_hits(attacker: PlayerState.UnitState, ability: GameConfig.Abi
 
 
 func _apply_city_hit(attacker: PlayerState.UnitState, ability: GameConfig.AbilityStats, city: MapCity, preview: Dictionary) -> void:
+	_open_focus_batch()
 	_spend_city_hit(attacker, ability, city, int(preview["damage"]), int(preview["counter"]))
 	var attacker_owner := attacker.owner
 	var attacker_removed := attacker.hp <= 0
@@ -915,12 +934,15 @@ func _apply_city_hit(attacker: PlayerState.UnitState, ability: GameConfig.Abilit
 
 ## HP only. The city stays on its tile. The caller refreshes fog.
 func _spend_city_hit(attacker: PlayerState.UnitState, ability: GameConfig.AbilityStats, city: MapCity, damage: int, counter: int) -> void:
+	var before := city.hp
 	var next := maxi(0, city.hp - damage)
 	if not ability.melee and not config.archers_can_zero_city_hp and city.hp > 0:
 		next = maxi(1, next)
 	city.hp = next
 	city.attacked = true
 	attacker.hp = maxi(0, attacker.hp - counter)
+	if city.hp < before:
+		_note_focus(FOCUS_ATTACK, city.cell, city.player, "city", city.hp <= 0, before - city.hp, city.hp)
 
 
 ## ap_cost was already checked. A damage ability spends the rest of the turn.
@@ -1599,7 +1621,9 @@ func cast_spell(player_index: int, spell_id: String, target: Vector2i, direction
 	var event := {}
 	if logging:
 		event = _cast_log_event(player_index, spell_id, target, direction, spell_preview(player_index, spell_id, target, direction))
-	for cell in affected_tiles(spell_id, target, direction):
+	var tiles := affected_tiles(spell_id, target, direction)
+	var watched := _spell_watch(tiles)
+	for cell in tiles:
 		if not spell_skip(stats.land, cell).is_empty():
 			continue
 		if map.land_at(cell) == stats.land:
@@ -1607,6 +1631,7 @@ func cast_spell(player_index: int, spell_id: String, target: Vector2i, direction
 		map.set_land(cell, stats.land)
 		if stats.land == "water":
 			_sink_tile(cell)
+	_note_spell_watch(watched)
 	var player := players[player_index]
 	player.mana -= stats.mana
 	player.casts_this_turn += 1
@@ -1897,22 +1922,29 @@ func _apply_volcanic_damage() -> void:
 		return
 	if config.volcanic_timing != "end_of_owner_turn" or config.volcanic_damage <= 0:
 		return
+	_open_focus_batch()
 	var doomed: Array[PlayerState.UnitState] = []
 	for player in players:
 		for unit in player.units:
 			if map.land_at(unit.cell) != "volcanic":
 				continue
+			var cell := unit.cell
+			var owner := unit.owner
 			if unit.max_hp <= 0:
 				if config.volcanic_can_kill:
 					doomed.append(unit)
+					_note_focus(FOCUS_TERRAIN, cell, owner, "unit", true, config.volcanic_damage, 0)
 				continue
+			var before := unit.hp
 			var next := maxi(0, unit.hp - config.volcanic_damage)
 			if next <= 0 and not config.volcanic_can_kill:
 				unit.hp = 1
-				continue
-			unit.hp = next
-			if unit.hp <= 0:
-				doomed.append(unit)
+			else:
+				unit.hp = next
+				if unit.hp <= 0:
+					doomed.append(unit)
+			if unit.hp < before:
+				_note_focus(FOCUS_TERRAIN, cell, owner, "unit", unit.hp <= 0, before - unit.hp, unit.hp)
 	var owners: Array[int] = []
 	for unit in doomed:
 		if not owners.has(unit.owner):
@@ -1921,6 +1953,104 @@ func _apply_volcanic_damage() -> void:
 	for index in owners:
 		_eliminate_if_out(index)
 	_finish_elimination_check()
+
+
+## Hits the view may focus. Empty after a drain. Order is the order they happened.
+func take_focus_notices() -> Array:
+	var out: Array = _focus_notices.duplicate()
+	_focus_notices.clear()
+	return out
+
+
+func _open_focus_batch() -> void:
+	_focus_batch += 1
+
+
+## Human victim on a tile the human can see right now. Anyone else's hit is dropped.
+## hp_lost / hp_after are the values at the hit, so the view's flash and number
+## do not read end-of-turn heal that runs after the notice is recorded.
+func _note_focus(
+	cause: String,
+	cell: Vector2i,
+	owner: int,
+	kind: String,
+	killed: bool,
+	hp_lost: int,
+	hp_after: int
+) -> void:
+	if owner != human_index or not _human_sees(cell):
+		return
+	_focus_seq += 1
+	_focus_notices.append({
+		"cause": cause,
+		"cell": cell,
+		"owner": owner,
+		"kind": kind,
+		"killed": killed,
+		"hp_lost": hp_lost,
+		"hp_after": hp_after,
+		"batch": _focus_batch,
+		"seq": _focus_seq,
+	})
+
+
+func _human_sees(cell: Vector2i) -> bool:
+	if fog == null:
+		return false
+	return fog.unit_visible(human_index, cell)
+
+
+## HP of every unit and city on the cast's tiles, before the land changes.
+func _spell_watch(cells: Array) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var seen_units := {}
+	var seen_cities := {}
+	for cell in cells:
+		var here: Vector2i = cell
+		for player in players:
+			for unit in player.units:
+				if unit.cell != here or seen_units.has(unit.id):
+					continue
+				seen_units[unit.id] = true
+				rows.append({
+					"id": unit.id,
+					"hp": unit.hp,
+					"cell": unit.cell,
+					"owner": unit.owner,
+					"kind": "unit",
+				})
+		var city := city_at_cell(here)
+		if city != null and not seen_cities.has(city.id):
+			seen_cities[city.id] = true
+			rows.append({
+				"id": city.id,
+				"hp": city.hp,
+				"cell": city.cell,
+				"owner": city.player,
+				"kind": "city",
+			})
+	return rows
+
+
+func _note_spell_watch(rows: Array[Dictionary]) -> void:
+	_open_focus_batch()
+	for row in rows:
+		var before := int(row["hp"])
+		var now := _watched_hp(row)
+		if now < before:
+			var after := 0 if now < 0 else now
+			_note_focus(FOCUS_SPELL, row["cell"], int(row["owner"]), str(row["kind"]), now <= 0, before - after, after)
+
+
+func _watched_hp(row: Dictionary) -> int:
+	if str(row["kind"]) == "city":
+		var city := city_by_id(int(row["id"]))
+		return city.hp if city != null else -1
+	for player in players:
+		for unit in player.units:
+			if unit.id == int(row["id"]):
+				return unit.hp
+	return -1
 
 
 func _water_destroys_building(land_id: String, cell: Vector2i) -> bool:

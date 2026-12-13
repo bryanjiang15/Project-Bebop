@@ -2,7 +2,7 @@
 
 Ticket 16. Both non-human players play a normal turn after the human ends theirs. Win and loss are unchanged: conquest, human elimination, or the turn-50 ranking. Last-one-standing is a follow-up.
 
-`scripts/core/rival_ai.gd` (`RivalAI`) is pure `RefCounted`. It only calls `GameSetup`. `GameSetup.play_rivals` runs it for each living non-human player, in index order, and stops if a result is set. The view calls that, then the existing `end_turn()`, from `_finish_end_turn`. Input is locked for that stretch. Headless play is the same instant path. There is no per-unit camera delay.
+`scripts/core/rival_ai.gd` (`RivalAI`) is pure `RefCounted`. It only calls `GameSetup`. `GameSetup.play_rivals` runs it for each living non-human player, in index order, and stops if a result is set. The view calls that, then the existing `end_turn()`, from `_finish_end_turn`. Input is locked for that stretch. Headless play is the same instant path. Rivals still resolve in that one call. The view may then pan across human units and cities those actions damaged. That pan is presentation and does not change the actions.
 
 `ai.enabled` false makes `play_rivals` return immediately. Direct `end_turn()` from a unit test does not play rivals, so older tests stay idle.
 
