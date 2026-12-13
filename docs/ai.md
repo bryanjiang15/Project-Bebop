@@ -81,7 +81,7 @@ Focus fire stays inside the one-ply attack score. For each enemy unit hit, add `
 
 Defend still uses the radius-3 trigger. Among those cities, pressure ranks first: the sum of `Combat.damage` against `city.defense` for sources that hit the city tile, times 100, divided by `max(city.hp, 1)`, then the nearer threat, then the earlier cell. Hills are not applied to a city. The `max(hp, 1)` guard is D2. Hunt Army and Attack City add the guard penalty described above. Expand, Explore, `ai.settle_threat` (2), the goal base scores, the personality multipliers, and the 3-turn minimum are unchanged. The map changes what a goal points at and which step is taken. It does not change which goal type wins.
 
-The map is rebuilt after a successful found, move, or ability, before the next action is scored. The `threat` log line is written once, after the goal evaluation and before units act, from that first map. The field list is in `docs/game_log.md`.
+The map is rebuilt after a successful found, move, or ability, before the next action is scored. The `threat` log line is written once, after the goal evaluation and the attitude line and before units act, from that first map. The field list is in `docs/game_log.md`.
 
 `tests/focus_fire.gd` counts, on seed 16016 for 40 turns, how often two or more units of one AI player hit the same enemy in one turn, and how many units are removed. It is a measurement, not a CI gate, and it does not retune the seven keys. The command and the counts are in the ticket 36 PR.
 
@@ -94,6 +94,20 @@ The main menu, above New Game, lists the levels in `difficulty.order` and a line
 An extra unit that cannot find a free passable non-volcanic tile is skipped with a warning. The base start still fails the map and retries. The same seed and the same level place the same units.
 
 `tests/difficulty_compare.gd` plays seed 16016 for 40 turns at each level. The human founds every settler that can found at the start, then does not act. It prints rival city counts, the turn of each second city, and units removed or captured away. Those counts are not a gate and the keys are not retuned. The command is `godot --headless --path . --script res://tests/difficulty_compare.gd`.
+
+## Attitude (ticket 42)
+
+Each rival has one whole-number attitude toward the human. It is a readout. `RivalAI` does not read it, so the same seed plays the same actions with `ai.attitude_enabled` true or false. There is no peace and no diplomacy. A Friendly rival can still attack.
+
+The value is the sum of five modifiers, clamped to `±ai.attitude_clamp`. Temperament is `attitude_base` on that rival's profile (balanced 0, aggressive -25, settler 15, mage 0). Targeting is `ai.attitude_targeting_city` when the current goal is Attack City on a human city, or `ai.attitude_targeting_army` when it is Hunt Army on a human unit. A goal aimed at the other rival adds nothing. Close neighbor is `ai.attitude_near_penalty` when a human city the rival has seen is within `ai.attitude_near_hexes` of that rival's nearest city. The rival's sight test is the same one the goal layer uses, so `fog.ai_obeys_fog` false counts every human city. You hurt it is the grievance counter, shown as its negation. You are ahead is `ai.attitude_ahead_penalty` when the human's score is strictly greater and at least `ai.attitude_ahead_pct` percent above the rival, using the same public score as the top bar. A 0–0 tie is not ahead.
+
+Levels come from the clamped value. Hostile is at or below `ai.attitude_hostile_max` (-40). Wary is at or below `ai.attitude_wary_max` (-10). Friendly is at or above `ai.attitude_friendly_min` (10). The band in between is Neutral. With the shipped profiles and no other modifier, Rival 2 opens Wary and Rival 3 opens Friendly.
+
+`GameSetup.record_attitude` runs at the start of `RivalAI.play`, after the goal is picked and before the threat line. The human index never stores one. An eliminated rival stops updating. The snapshot uses the grievance as it stands, then the counter falls by `ai.attitude_grievance_decay` toward 0. Hits add to the counter immediately: `ai.attitude_grievance_hit` for a human hit on a rival unit, plus `ai.attitude_grievance_kill` when that hit removes the unit, the kill amount alone for a settler capture, `ai.attitude_grievance_city_hit` for a city hit, and `ai.attitude_grievance_city_capture` for a city capture. Counter-damage the human deals counts as a hit. Another rival's hits do not. Spells and volcanic damage do not. The counter stops at `ai.attitude_grievance_cap`.
+
+The top bar keeps the score label. Once the human has seen one of that rival's units or cities, the label gains ` · ` and the level (`Rival 2 (aggressive) 12 · Wary`). The level wraps under the score on that same 28 px label so the bar stays inside 2560. Until that first sight, and for the human, and for an eliminated rival, and while `ai.attitude_enabled` is false, the label is unchanged. The hover tooltip is the level and the clamped number, then one line per non-zero modifier with its sign. Temperament is always shown, including `+0`. The last line is `Display only. It does not create peace.` The label's mouse filter accepts hover. Nothing is added to the Esc menu, the end screens, or the map.
+
+`met` is set where fog refreshes, and it stays set. A unit counts while its tile is visible. A city counts once its tile has been revealed. The log line is not fogged.
 
 ## Fog (D4)
 

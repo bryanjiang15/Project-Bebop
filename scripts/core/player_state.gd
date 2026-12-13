@@ -56,3 +56,13 @@ var casts_this_turn: int = 0
 var spell_cooldowns: Dictionary = {}
 ## Lasting strategic goal. Not the per-unit tactical target inside RivalAI._goal.
 var goal: GoalState = GoalState.new()
+## Points from human hits on this rival. Decays on that rival's attitude update.
+var grievance: int = 0
+## True once the human has seen one of this rival's units or cities. Stays set.
+var met: bool = false
+## Last attitude toward the human. 0 until the first rival turn stores one.
+var attitude: int = 0
+## False until record_attitude has stored a value. The label stays blank until then.
+var attitude_set: bool = false
+## Snapshot of the five modifiers, in log order. Each entry is id and amount.
+var attitude_modifiers: Array = []

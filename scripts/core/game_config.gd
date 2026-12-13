@@ -31,6 +31,8 @@ const DAMAGE_ABILITY_IDS: PackedStringArray = ["strike", "shoot", "shield_bash",
 ## from the reference plus balanced, the 1.0 identity.
 const AI_PROFILE_IDS: PackedStringArray = ["balanced", "aggressive", "settler", "mage"]
 const AI_PROFILE_FIELDS: PackedStringArray = ["weight_found", "weight_capture", "weight_improve", "weight_worsen", "weight_explore", "military_target"]
+## Not a multiplier. Every profile still requires it. The loader rejects a miss.
+const AI_ATTITUDE_BASE := "attitude_base"
 ## Shipped difficulty ids. The menu uses difficulty.order, not Dictionary key order.
 const DIFFICULTY_IDS: PackedStringArray = ["easy", "normal", "hard"]
 const DIFFICULTY_FIELDS: PackedStringArray = ["label", "rival_extra_units", "human_extra_units"]
@@ -184,6 +186,23 @@ var ai_threat_target_hex_penalty: int
 var ai_focus_wounded_weight: int
 var ai_focus_tile_bonus: int
 var ai_focus_tile_min_missing_pct: int
+var ai_attitude_enabled: bool
+var ai_attitude_clamp: int
+var ai_attitude_hostile_max: int
+var ai_attitude_wary_max: int
+var ai_attitude_friendly_min: int
+var ai_attitude_targeting_city: int
+var ai_attitude_targeting_army: int
+var ai_attitude_near_hexes: int
+var ai_attitude_near_penalty: int
+var ai_attitude_ahead_pct: int
+var ai_attitude_ahead_penalty: int
+var ai_attitude_grievance_hit: int
+var ai_attitude_grievance_kill: int
+var ai_attitude_grievance_city_hit: int
+var ai_attitude_grievance_city_capture: int
+var ai_attitude_grievance_cap: int
+var ai_attitude_grievance_decay: int
 var ai_found_radius: int
 var ai_max_unit_steps: int
 ## profile name -> field -> multiplier. The human has no entry.
@@ -343,6 +362,7 @@ static func from_dict(data: Dictionary):
 		return null
 	var problems := profile_errors(data)
 	problems.append_array(difficulty_errors(data))
+	problems.append_array(attitude_errors(data))
 	for problem in problems:
 		_fail(problem)
 	if not problems.is_empty():
@@ -535,6 +555,23 @@ static func required_paths() -> PackedStringArray:
 		"ai.focus_wounded_weight",
 		"ai.focus_tile_bonus",
 		"ai.focus_tile_min_missing_pct",
+		"ai.attitude_enabled",
+		"ai.attitude_clamp",
+		"ai.attitude_hostile_max",
+		"ai.attitude_wary_max",
+		"ai.attitude_friendly_min",
+		"ai.attitude_targeting_city",
+		"ai.attitude_targeting_army",
+		"ai.attitude_near_hexes",
+		"ai.attitude_near_penalty",
+		"ai.attitude_ahead_pct",
+		"ai.attitude_ahead_penalty",
+		"ai.attitude_grievance_hit",
+		"ai.attitude_grievance_kill",
+		"ai.attitude_grievance_city_hit",
+		"ai.attitude_grievance_city_capture",
+		"ai.attitude_grievance_cap",
+		"ai.attitude_grievance_decay",
 		"ai.rival_profiles",
 		"log.enabled",
 		"log.directory",
@@ -542,6 +579,7 @@ static func required_paths() -> PackedStringArray:
 	for profile_id in AI_PROFILE_IDS:
 		for field in AI_PROFILE_FIELDS:
 			paths.append("ai.profiles.%s.%s" % [profile_id, field])
+		paths.append("ai.profiles.%s.%s" % [profile_id, AI_ATTITUDE_BASE])
 	paths.append("difficulty.default")
 	paths.append("difficulty.order")
 	for level_id in DIFFICULTY_IDS:
@@ -715,6 +753,15 @@ func _difficulty_dict() -> Dictionary:
 	}
 
 
+## The profile's attitude_base. The human, and an index with no profile, are 0.
+func ai_attitude_base(player_index: int) -> int:
+	var profile_name := ai_profile_name(player_index)
+	if profile_name.is_empty() or not ai_profiles.has(profile_name):
+		return 0
+	var weights: Dictionary = ai_profiles[profile_name]
+	return int(weights.get(AI_ATTITUDE_BASE, 0))
+
+
 ## Empty for the human and for an index that is not a rival slot.
 func ai_profile_name(player_index: int) -> String:
 	var slot := _rival_profile_slot(player_index)
@@ -785,6 +832,7 @@ func _one_profile(weights: Dictionary) -> Dictionary:
 	var out := {}
 	for field in AI_PROFILE_FIELDS:
 		out[field] = weights[field]
+	out[AI_ATTITUDE_BASE] = int(weights[AI_ATTITUDE_BASE])
 	return out
 
 
@@ -809,6 +857,8 @@ static func profile_errors(data: Dictionary) -> PackedStringArray:
 		for field in AI_PROFILE_FIELDS:
 			if not row.has(field):
 				errors.append("game_config.json missing key: ai.profiles.%s.%s" % [str(profile_name), field])
+		if not row.has(AI_ATTITUDE_BASE):
+			errors.append("game_config.json missing key: ai.profiles.%s.%s" % [str(profile_name), AI_ATTITUDE_BASE])
 	if not (ai["rival_profiles"] is Array):
 		errors.append("game_config.json ai.rival_profiles must list one profile per non-human player")
 		return errors
@@ -825,6 +875,30 @@ static func profile_errors(data: Dictionary) -> PackedStringArray:
 	for item in names:
 		if not (item is String) or str(item).is_empty() or not profiles.has(item):
 			errors.append("game_config.json ai.rival_profiles names an unknown profile: %s" % str(item))
+	return errors
+
+
+## Hostile, then wary, then friendly. Missing keys are reported by missing_paths.
+## A non-number is left to the typed read, which already rejects it.
+static func attitude_errors(data: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	if not data.has("ai") or not (data["ai"] is Dictionary):
+		return errors
+	var ai: Dictionary = data["ai"]
+	var keys: PackedStringArray = ["attitude_hostile_max", "attitude_wary_max", "attitude_friendly_min"]
+	var numbers: Array[int] = []
+	for key in keys:
+		if not ai.has(key):
+			return errors
+		var value: Variant = ai[key]
+		if value is int:
+			numbers.append(int(value))
+		elif value is float and is_equal_approx(float(value), round(float(value))):
+			numbers.append(int(round(float(value))))
+		else:
+			return errors
+	if not (numbers[0] < numbers[1] and numbers[1] < numbers[2]):
+		errors.append("game_config.json ai.attitude thresholds must increase: hostile, wary, friendly")
 	return errors
 
 
@@ -1206,6 +1280,23 @@ func to_dict() -> Dictionary:
 			"focus_wounded_weight": ai_focus_wounded_weight,
 			"focus_tile_bonus": ai_focus_tile_bonus,
 			"focus_tile_min_missing_pct": ai_focus_tile_min_missing_pct,
+			"attitude_enabled": ai_attitude_enabled,
+			"attitude_clamp": ai_attitude_clamp,
+			"attitude_hostile_max": ai_attitude_hostile_max,
+			"attitude_wary_max": ai_attitude_wary_max,
+			"attitude_friendly_min": ai_attitude_friendly_min,
+			"attitude_targeting_city": ai_attitude_targeting_city,
+			"attitude_targeting_army": ai_attitude_targeting_army,
+			"attitude_near_hexes": ai_attitude_near_hexes,
+			"attitude_near_penalty": ai_attitude_near_penalty,
+			"attitude_ahead_pct": ai_attitude_ahead_pct,
+			"attitude_ahead_penalty": ai_attitude_ahead_penalty,
+			"attitude_grievance_hit": ai_attitude_grievance_hit,
+			"attitude_grievance_kill": ai_attitude_grievance_kill,
+			"attitude_grievance_city_hit": ai_attitude_grievance_city_hit,
+			"attitude_grievance_city_capture": ai_attitude_grievance_city_capture,
+			"attitude_grievance_cap": ai_attitude_grievance_cap,
+			"attitude_grievance_decay": ai_attitude_grievance_decay,
 			"profiles": _profile_dict(),
 			"rival_profiles": _plain_strings(ai_rival_profiles),
 		},
@@ -1444,6 +1535,23 @@ func _read(data: Dictionary) -> void:
 	ai_focus_wounded_weight = _int(data, "ai.focus_wounded_weight")
 	ai_focus_tile_bonus = _int(data, "ai.focus_tile_bonus")
 	ai_focus_tile_min_missing_pct = _int(data, "ai.focus_tile_min_missing_pct")
+	ai_attitude_enabled = _bool(data, "ai.attitude_enabled")
+	ai_attitude_clamp = _int(data, "ai.attitude_clamp")
+	ai_attitude_hostile_max = _int(data, "ai.attitude_hostile_max")
+	ai_attitude_wary_max = _int(data, "ai.attitude_wary_max")
+	ai_attitude_friendly_min = _int(data, "ai.attitude_friendly_min")
+	ai_attitude_targeting_city = _int(data, "ai.attitude_targeting_city")
+	ai_attitude_targeting_army = _int(data, "ai.attitude_targeting_army")
+	ai_attitude_near_hexes = _int(data, "ai.attitude_near_hexes")
+	ai_attitude_near_penalty = _int(data, "ai.attitude_near_penalty")
+	ai_attitude_ahead_pct = _int(data, "ai.attitude_ahead_pct")
+	ai_attitude_ahead_penalty = _int(data, "ai.attitude_ahead_penalty")
+	ai_attitude_grievance_hit = _int(data, "ai.attitude_grievance_hit")
+	ai_attitude_grievance_kill = _int(data, "ai.attitude_grievance_kill")
+	ai_attitude_grievance_city_hit = _int(data, "ai.attitude_grievance_city_hit")
+	ai_attitude_grievance_city_capture = _int(data, "ai.attitude_grievance_city_capture")
+	ai_attitude_grievance_cap = _int(data, "ai.attitude_grievance_cap")
+	ai_attitude_grievance_decay = _int(data, "ai.attitude_grievance_decay")
 	ai_profiles = {}
 	var profile_table: Dictionary = data["ai"]["profiles"]
 	for key in profile_table.keys():
@@ -1451,6 +1559,7 @@ func _read(data: Dictionary) -> void:
 		var weights := {}
 		for field in AI_PROFILE_FIELDS:
 			weights[field] = _float(data, "ai.profiles.%s.%s" % [profile_name, field])
+		weights[AI_ATTITUDE_BASE] = _int(data, "ai.profiles.%s.%s" % [profile_name, AI_ATTITUDE_BASE])
 		ai_profiles[profile_name] = weights
 	ai_rival_profiles = _strings(data, "ai.rival_profiles")
 	difficulty_default = _string(data, "difficulty.default")

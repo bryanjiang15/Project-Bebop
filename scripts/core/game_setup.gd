@@ -45,6 +45,16 @@ const FOCUS_TERRAIN := "terrain"
 ## city ids are separate counters; the kind keeps them apart.
 const ORDERS_UNIT := "unit"
 const ORDERS_CITY := "city"
+const ATTITUDE_HOSTILE := "Hostile"
+const ATTITUDE_WARY := "Wary"
+const ATTITUDE_NEUTRAL := "Neutral"
+const ATTITUDE_FRIENDLY := "Friendly"
+const ATTITUDE_TEMPERAMENT := "temperament"
+const ATTITUDE_TARGETING := "targeting"
+const ATTITUDE_CLOSE := "close"
+const ATTITUDE_GRIEVANCE := "grievance"
+const ATTITUDE_AHEAD := "ahead"
+const ATTITUDE_FOOTER := "Display only. It does not create peace."
 
 var config: GameConfig
 var seed_used: int
@@ -879,6 +889,9 @@ func _spend_unit_hit(attacker: PlayerState.UnitState, defender: PlayerState.Unit
 		defender.hp = maxi(0, defender.hp - damage)
 	attacker.hp = maxi(0, attacker.hp - counter)
 	var removed := civilian or defender.hp <= 0
+	_note_hurt(attacker.owner, defender.owner, damage, removed)
+	if counter > 0:
+		_note_hurt(defender.owner, attacker.owner, counter, attacker.hp <= 0)
 	var after := 0 if removed else defender.hp
 	var lost := damage if civilian else before - after
 	if civilian:
@@ -941,6 +954,7 @@ func _spend_city_hit(attacker: PlayerState.UnitState, ability: GameConfig.Abilit
 	city.hp = next
 	city.attacked = true
 	attacker.hp = maxi(0, attacker.hp - counter)
+	_note_city_hurt(attacker.owner, city.player, damage)
 	if city.hp < before:
 		_note_focus(FOCUS_ATTACK, city.cell, city.player, "city", city.hp <= 0, before - city.hp, city.hp)
 
@@ -1361,9 +1375,260 @@ func score_line(player: int) -> String:
 	var profile := ""
 	if config != null:
 		profile = config.ai_profile_name(player)
-	if profile.is_empty():
-		return "%s %d" % [name, score(player)]
-	return "%s (%s) %d" % [name, profile, score(player)]
+	var line := "%s %d" % [name, score(player)]
+	if not profile.is_empty():
+		line = "%s (%s) %d" % [name, profile, score(player)]
+	if not attitude_visible(player):
+		return line
+	return "%s · %s" % [line, attitude_level_name(players[player].attitude)]
+
+
+## True when the top bar should show this rival's level. Display only.
+func attitude_visible(player: int) -> bool:
+	if config == null or not config.ai_attitude_enabled:
+		return false
+	if player < 0 or player >= players.size():
+		return false
+	var state := players[player]
+	if state.human or state.eliminated or not state.met or not state.attitude_set:
+		return false
+	return true
+
+
+## Hover text for the score label. Empty when the level is hidden.
+func attitude_tooltip(player: int) -> String:
+	if not attitude_visible(player):
+		return ""
+	var state := players[player]
+	var profile := config.ai_profile_name(player)
+	var lines: PackedStringArray = []
+	lines.append("%s (%s): %s (%s)" % [
+		MatchResult.player_name(player, human_index),
+		profile,
+		attitude_level_name(state.attitude),
+		_signed(state.attitude),
+	])
+	for item in state.attitude_modifiers:
+		var row := item as Dictionary
+		var amount := int(row.get("amount", 0))
+		var id := str(row.get("id", ""))
+		if amount == 0 and id != ATTITUDE_TEMPERAMENT:
+			continue
+		lines.append("%s %s" % [_modifier_label(player, id, profile), _signed(amount)])
+	lines.append(ATTITUDE_FOOTER)
+	return "\n".join(lines)
+
+
+## Hostile at or below hostile_max, Wary at or below wary_max, Friendly at or above friendly_min.
+func attitude_level_name(value: int) -> String:
+	if config == null:
+		return ATTITUDE_NEUTRAL
+	if value <= config.ai_attitude_hostile_max:
+		return ATTITUDE_HOSTILE
+	if value <= config.ai_attitude_wary_max:
+		return ATTITUDE_WARY
+	if value >= config.ai_attitude_friendly_min:
+		return ATTITUDE_FRIENDLY
+	return ATTITUDE_NEUTRAL
+
+
+## Stores this rival's attitude toward the human and writes the log line.
+## Called from RivalAI.play after the goal is picked. The scorer does not read it.
+## The snapshot uses the grievance as it stands, then the counter falls toward 0.
+func record_attitude(player: int) -> void:
+	if config == null or not config.ai_attitude_enabled:
+		return
+	if player < 0 or player >= players.size():
+		return
+	var state := players[player]
+	if state.human or player == human_index or state.eliminated:
+		return
+	var modifiers := _attitude_modifiers(player)
+	var total := 0
+	for item in modifiers:
+		total += int((item as Dictionary)["amount"])
+	var span := maxi(0, config.ai_attitude_clamp)
+	state.attitude = clampi(total, -span, span)
+	state.attitude_modifiers = modifiers
+	state.attitude_set = true
+	state.grievance = maxi(0, state.grievance - config.ai_attitude_grievance_decay)
+	if log != null:
+		log.append(GameLog.attitude_event(
+			turn,
+			player,
+			MatchResult.player_name(player, human_index),
+			config.ai_profile_name(player),
+			state.attitude,
+			attitude_level_name(state.attitude),
+			state.met,
+			modifiers,
+		))
+
+
+func _attitude_modifiers(player: int) -> Array:
+	var state := players[player]
+	var targeting := _attitude_targeting(player)
+	var close := _attitude_close(player)
+	var hurt := 0
+	if state.grievance > 0:
+		hurt = -state.grievance
+	var ahead := _attitude_ahead(player)
+	return [
+		{"id": ATTITUDE_TEMPERAMENT, "amount": config.ai_attitude_base(player)},
+		{"id": ATTITUDE_TARGETING, "amount": targeting},
+		{"id": ATTITUDE_CLOSE, "amount": close},
+		{"id": ATTITUDE_GRIEVANCE, "amount": hurt},
+		{"id": ATTITUDE_AHEAD, "amount": ahead},
+	]
+
+
+func _attitude_targeting(player: int) -> int:
+	var goal := players[player].goal
+	if goal == null or goal.goal_type.is_empty():
+		return 0
+	if goal.goal_type == RivalAI.GOAL_ATTACK_CITY:
+		var city := city_by_id(goal.target_id)
+		if city != null and city.player == human_index:
+			return config.ai_attitude_targeting_city
+		return 0
+	if goal.goal_type == RivalAI.GOAL_HUNT_ARMY:
+		if _unit_owner(goal.target_id) == human_index:
+			return config.ai_attitude_targeting_army
+	return 0
+
+
+## One penalty when a human city this rival has seen is within near_hexes of its nearest city.
+func _attitude_close(player: int) -> int:
+	var own: Array[MapCity] = []
+	for city in cities:
+		if city.player == player:
+			own.append(city)
+	if own.is_empty():
+		return 0
+	var limit := config.ai_attitude_near_hexes
+	for city in cities:
+		if city.player != human_index:
+			continue
+		if not _player_knows(player, city.cell):
+			continue
+		var nearest := 999999
+		for home in own:
+			var dist := Hex.distance(Hex.offset_to_axial(home.cell), Hex.offset_to_axial(city.cell))
+			if dist < nearest:
+				nearest = dist
+		if nearest <= limit:
+			return config.ai_attitude_near_penalty
+	return 0
+
+
+## Human score strictly greater, and at least ahead_pct percent above this rival.
+## A tied 0 is not ahead. A rival at 0 with the human above 0 is ahead.
+func _attitude_ahead(player: int) -> int:
+	var human_score := score(human_index)
+	var rival_score := score(player)
+	if human_score <= rival_score:
+		return 0
+	if human_score * 100 < rival_score * (100 + config.ai_attitude_ahead_pct):
+		return 0
+	return config.ai_attitude_ahead_penalty
+
+
+func _player_knows(player: int, cell: Vector2i) -> bool:
+	if config == null or not config.ai_obeys_fog:
+		return true
+	if fog == null:
+		return false
+	return fog.sight(player, cell) != FogState.Sight.UNREVEALED
+
+
+func _unit_owner(unit_id: int) -> int:
+	for player in players:
+		for unit in player.units:
+			if unit.id == unit_id:
+				return unit.owner
+	return -1
+
+
+func _modifier_label(player: int, id: String, profile: String) -> String:
+	match id:
+		ATTITUDE_TEMPERAMENT:
+			return "Temperament (%s)" % profile
+		ATTITUDE_TARGETING:
+			return _targeting_label(player)
+		ATTITUDE_CLOSE:
+			return "Close neighbor"
+		ATTITUDE_GRIEVANCE:
+			return "You hurt it"
+		ATTITUDE_AHEAD:
+			return "You are ahead on score"
+	return id
+
+
+func _targeting_label(player: int) -> String:
+	var goal := players[player].goal
+	if goal != null and goal.goal_type == RivalAI.GOAL_HUNT_ARMY:
+		return "Hunting your army"
+	return "Targeting your city"
+
+
+func _signed(value: int) -> String:
+	if value > 0:
+		return "+%d" % value
+	if value < 0:
+		return "%d" % value
+	return "+0"
+
+
+## Human damage on a rival unit. A killing blow adds the hit and the kill.
+## Counter-damage uses the same rule, with the defender as the dealer.
+func _note_hurt(dealer: int, victim: int, amount: int, killed: bool) -> void:
+	if config == null or dealer != human_index:
+		return
+	var points := 0
+	if amount > 0:
+		points += config.ai_attitude_grievance_hit
+	if killed:
+		points += config.ai_attitude_grievance_kill
+	_add_grievance(dealer, victim, points)
+
+
+func _note_city_hurt(dealer: int, victim: int, damage: int) -> void:
+	if config == null or dealer != human_index or damage <= 0:
+		return
+	_add_grievance(dealer, victim, config.ai_attitude_grievance_city_hit)
+
+
+func _add_grievance(dealer: int, victim: int, points: int) -> void:
+	if config == null or dealer != human_index or points == 0:
+		return
+	if victim < 0 or victim >= players.size() or victim == human_index:
+		return
+	var state := players[victim]
+	if state.human:
+		return
+	state.grievance = clampi(state.grievance + points, 0, config.ai_attitude_grievance_cap)
+
+
+func _note_contact() -> void:
+	for player in players:
+		if player.human or player.met or player.eliminated:
+			continue
+		if _human_has_seen(player.index):
+			player.met = true
+
+
+func _human_has_seen(rival: int) -> bool:
+	if fog == null or rival < 0 or rival >= players.size():
+		return false
+	for unit in players[rival].units:
+		if fog.unit_visible(human_index, unit.cell):
+			return true
+	for city in cities:
+		if city.player != rival:
+			continue
+		if fog.sight(human_index, city.cell) != FogState.Sight.UNREVEALED:
+			return true
+	return false
 
 
 func _standings() -> Array:
@@ -2093,6 +2358,7 @@ func _refresh_fog() -> void:
 	if fog == null or config == null:
 		return
 	fog.recompute(_vision_sources())
+	_note_contact()
 
 
 func _vision_sources() -> Array:
@@ -2212,15 +2478,20 @@ func _military_on(cell: Vector2i) -> PlayerState.UnitState:
 
 
 func _capture_settler(taker: PlayerState.UnitState, settler: PlayerState.UnitState) -> void:
-	if settler.owner >= 0 and settler.owner < players.size():
-		players[settler.owner].units.erase(settler)
+	var previous := settler.owner
+	if previous >= 0 and previous < players.size():
+		players[previous].units.erase(settler)
 	settler.owner = taker.owner
 	players[taker.owner].units.append(settler)
+	if config != null:
+		_add_grievance(taker.owner, previous, config.ai_attitude_grievance_kill)
 
 
 func _apply_city_capture(taker: PlayerState.UnitState, city: MapCity) -> void:
 	var loser := city.player
 	var winner := taker.owner
+	if config != null:
+		_add_grievance(winner, loser, config.ai_attitude_grievance_city_capture)
 	var before_loser := max_casts(loser)
 	var before_winner := max_casts(winner)
 	city.player = taker.owner

@@ -529,6 +529,8 @@ func _refresh_scores() -> void:
 		if not shown:
 			continue
 		label.text = setup.score_line(index)
+		label.tooltip_text = setup.attitude_tooltip(index)
+		label.mouse_filter = Control.MOUSE_FILTER_STOP
 		label.add_theme_color_override("font_color", Color.html(setup.players[index].color))
 
 

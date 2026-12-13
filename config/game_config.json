@@ -210,6 +210,23 @@
     "focus_wounded_weight": 40,
     "focus_tile_bonus": 24,
     "focus_tile_min_missing_pct": 30,
+    "attitude_enabled": true,
+    "attitude_clamp": 100,
+    "attitude_hostile_max": -40,
+    "attitude_wary_max": -10,
+    "attitude_friendly_min": 10,
+    "attitude_targeting_city": -30,
+    "attitude_targeting_army": -20,
+    "attitude_near_hexes": 6,
+    "attitude_near_penalty": -10,
+    "attitude_ahead_pct": 25,
+    "attitude_ahead_penalty": -10,
+    "attitude_grievance_hit": 4,
+    "attitude_grievance_kill": 15,
+    "attitude_grievance_city_hit": 6,
+    "attitude_grievance_city_capture": 40,
+    "attitude_grievance_cap": 60,
+    "attitude_grievance_decay": 3,
     "profiles": {
       "balanced": {
         "weight_found": 1.0,
@@ -217,7 +234,8 @@
         "weight_improve": 1.0,
         "weight_worsen": 1.0,
         "weight_explore": 1.0,
-        "military_target": 1.0
+        "military_target": 1.0,
+        "attitude_base": 0
       },
       "aggressive": {
         "weight_found": 0.5,
@@ -225,7 +243,8 @@
         "weight_improve": 1.0,
         "weight_worsen": 2.0,
         "weight_explore": 0.5,
-        "military_target": 2.0
+        "military_target": 2.0,
+        "attitude_base": -25
       },
       "settler": {
         "weight_found": 2.0,
@@ -233,7 +252,8 @@
         "weight_improve": 1.0,
         "weight_worsen": 0.5,
         "weight_explore": 2.0,
-        "military_target": 0.5
+        "military_target": 0.5,
+        "attitude_base": 15
       },
       "mage": {
         "weight_found": 1.0,
@@ -241,7 +261,8 @@
         "weight_improve": 2.0,
         "weight_worsen": 2.0,
         "weight_explore": 1.0,
-        "military_target": 1.0
+        "military_target": 1.0,
+        "attitude_base": 0
       }
     },
     "rival_profiles": ["aggressive", "settler"]

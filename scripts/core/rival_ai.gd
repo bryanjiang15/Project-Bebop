@@ -49,6 +49,7 @@ static func play(setup: GameSetup, player: int) -> void:
 		return
 	_open_threat(setup, player)
 	_select_goal(setup, player)
+	setup.record_attitude(player)
 	_log_threat(setup, player)
 	if setup.result == null:
 		_act_units(setup, player)
