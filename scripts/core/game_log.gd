@@ -9,6 +9,7 @@ const START := "start"
 const CAST := "cast"
 const SPELL_CAP := "spell_cap"
 const GOAL := "goal"
+const ATTITUDE := "attitude"
 const THREAT := "threat"
 const END := "end"
 
@@ -99,7 +100,24 @@ static func goal_event(turn_number: int, player_index: int, player_name: String,
 	}
 
 
-## One threat map for a rival play, after the goal line and before units act.
+## One attitude readout for a rival play, after the goal lines and before the threat line.
+## `modifiers` is temperament, targeting, close, grievance, ahead. Amounts are signed.
+## The human index does not write this line. `met` is whether the human has seen this rival.
+static func attitude_event(turn_number: int, player_index: int, player_name: String, profile: String, value: int, level: String, met: bool, modifiers: Array) -> Dictionary:
+	return {
+		"event": ATTITUDE,
+		"turn": turn_number,
+		"player": player_index,
+		"player_name": player_name,
+		"profile": profile,
+		"value": value,
+		"level": level,
+		"met": met,
+		"modifiers": modifiers,
+	}
+
+
+## One threat map for a rival play, after the attitude line and before units act.
 ## `sources` is visible enemy combat units. `cities` is empty when nothing is visible.
 ## `units_at_risk` is own units whose current tile is in danger.
 static func threat_event(turn_number: int, player_index: int, player_name: String, profile: String, sources: Array, cities: Array, units_at_risk: Array) -> Dictionary:

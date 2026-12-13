@@ -6,7 +6,7 @@ Score, elimination, conquest, and the turn limit live in `scripts/core/`. `Score
 
 `GameSetup.score(player)` is `tiles × score.per_tile + cities × score.per_city + population × score.per_population`. Tiles are every cell `owner_at` returns for that player, including the city center and claimed water. Cities are that player's cities. Population is the sum of those cities' population. The weights are the config keys. There is no literal in the formula.
 
-The top bar shows one label per player, `%Score0`, `%Score1`, and `%Score2`, filled from `GameSetup.score_line`. The human is `You N`. Each other player is `Rival N (profile) score`, with N one-based and the profile from `ai.rival_profiles`. The label color is that player's color. `_refresh_board` updates them with the mana line, including after a spell that does not change ownership.
+The top bar shows one label per player, `%Score0`, `%Score1`, and `%Score2`, filled from `GameSetup.score_line`. The human is `You N`. Each other player is `Rival N (profile) score`, with N one-based and the profile from `ai.rival_profiles`. Once the human has seen that rival, and that rival has stored an attitude, the label adds ` · ` and the level (`Rival 2 (aggressive) 12 · Wary`). The hover tooltip lists the signed reasons. An unmet rival, the human, an eliminated rival, and `ai.attitude_enabled` false keep the label without a level. The label color is that player's color. `_refresh_board` updates them with the mana line, including after a spell that does not change ownership. The attitude rules are in `docs/ai.md`.
 
 ## Elimination
 

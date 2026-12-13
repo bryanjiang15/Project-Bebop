@@ -46,9 +46,33 @@ Ticket 36 adds the threat-map numbers. All of them are required. `ai.threat_enab
 | `ai.focus_tile_bonus` | 24 | Flat bonus for a step that can strike a wounded visible enemy |
 | `ai.focus_tile_min_missing_pct` | 30 | Missing percent a target needs before that flat bonus applies |
 
+Ticket 42 adds the attitude numbers. All of them are required. `ai.attitude_enabled` false stores no value, draws no level, and writes no `attitude` line. The scorer still does not read the value. The level names and the tooltip phrases stay in code. D1–D6 in `docs/agreed_defaults.md` are the fill-ins.
+
+| Key | Shipped value | What it is |
+| --- | --- | --- |
+| `ai.attitude_enabled` | true | Compute, show, and log attitude |
+| `ai.attitude_clamp` | 100 | The value is clamped to ± this |
+| `ai.attitude_hostile_max` | -40 | Hostile at or below this |
+| `ai.attitude_wary_max` | -10 | Wary at or below this, and above Hostile |
+| `ai.attitude_friendly_min` | 10 | Friendly at or above this |
+| `ai.attitude_targeting_city` | -30 | Goal is Attack City on a human city |
+| `ai.attitude_targeting_army` | -20 | Goal is Hunt Army on a human unit |
+| `ai.attitude_near_hexes` | 6 | Seen human city within this many hexes of the nearest own city |
+| `ai.attitude_near_penalty` | -10 | Added once when that neighbor test passes |
+| `ai.attitude_ahead_pct` | 25 | Human score must be at least this percent above the rival |
+| `ai.attitude_ahead_penalty` | -10 | Added when the human is that far ahead |
+| `ai.attitude_grievance_hit` | 4 | Human hit on a rival unit, including counter-damage |
+| `ai.attitude_grievance_kill` | 15 | Added as well when that hit removes the unit. A settler capture adds only this |
+| `ai.attitude_grievance_city_hit` | 6 | Human hit on a rival city |
+| `ai.attitude_grievance_city_capture` | 40 | Human capture of a rival city |
+| `ai.attitude_grievance_cap` | 60 | The counter stops here |
+| `ai.attitude_grievance_decay` | 3 | Subtracted after each rival's attitude snapshot, floored at 0 |
+
+The loader rejects the three level cutoffs unless hostile is below wary and wary is below friendly.
+
 ## Personalities
 
-Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multiplier sets. Every profile requires `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`, each a number. `ai.rival_profiles` is one profile name per non-human player, in player-index order. A missing key, a missing multiplier, an unknown name, or the wrong length fails the load. There is no silent 1.0.
+Ticket 34. The base `ai` weights stay. `ai.profiles` is an object of named multiplier sets. Every profile requires `weight_found`, `weight_capture`, `weight_improve`, `weight_worsen`, `weight_explore`, and `military_target`, each a number, plus `attitude_base`, an int. `attitude_base` is not a multiplier and `ai_effective` does not read it. `ai.rival_profiles` is one profile name per non-human player, in player-index order. A missing key, a missing multiplier, a missing base, an unknown name, or the wrong length fails the load. There is no silent 1.0. Shipped bases are balanced 0, aggressive -25, settler 15, mage 0.
 
 `GameConfig.ai_effective` applies `roundi(base * multiplier)` for the five score weights and `maxi(1, roundi(base * multiplier))` for `military_target`. The human has no profile and keeps the base. Shipped assignment: player 1 `aggressive`, player 2 `settler`. `balanced` is all 1.0. `mage` is in the file and is not the default pairing. The multiplier table is an assumption, recorded in `docs/agreed_defaults.md`.
 
@@ -99,6 +123,7 @@ These stay in code:
 - One hex past `city.border_max_radius` in the AI's "near my city" spell check. That is the rule, not its own key.
 - Sentinel distances, the six hex directions, and the production-loop guard.
 - The difficulty grant sentence. The unit lists are keys. The empty-list and human wording is D1 in `docs/agreed_defaults.md`.
+- Attitude level names (`Hostile`, `Wary`, `Neutral`, `Friendly`) and the tooltip phrases. The cutoffs and the modifier amounts are keys.
 
 ## Two volcanic numbers
 

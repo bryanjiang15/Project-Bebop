@@ -44,6 +44,7 @@ func _init() -> void:
 	_test_game_log()
 	_test_soak_invariants()
 	_test_rival_ai()
+	_test_attitude()
 	_test_difficulty()
 	_test_event_camera()
 	if _deferred_left == 0:
@@ -227,6 +228,23 @@ func _test_config() -> void:
 		"ai.focus_wounded_weight",
 		"ai.focus_tile_bonus",
 		"ai.focus_tile_min_missing_pct",
+		"ai.attitude_enabled",
+		"ai.attitude_clamp",
+		"ai.attitude_hostile_max",
+		"ai.attitude_wary_max",
+		"ai.attitude_friendly_min",
+		"ai.attitude_targeting_city",
+		"ai.attitude_targeting_army",
+		"ai.attitude_near_hexes",
+		"ai.attitude_near_penalty",
+		"ai.attitude_ahead_pct",
+		"ai.attitude_ahead_penalty",
+		"ai.attitude_grievance_hit",
+		"ai.attitude_grievance_kill",
+		"ai.attitude_grievance_city_hit",
+		"ai.attitude_grievance_city_capture",
+		"ai.attitude_grievance_cap",
+		"ai.attitude_grievance_decay",
 	]
 	for path in ai_keys:
 		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
@@ -234,6 +252,7 @@ func _test_config() -> void:
 	for profile_name in GameConfig.AI_PROFILE_IDS:
 		for field in GameConfig.AI_PROFILE_FIELDS:
 			profile_paths.append("ai.profiles.%s.%s" % [profile_name, field])
+		profile_paths.append("ai.profiles.%s.attitude_base" % profile_name)
 	for path in profile_paths:
 		_ok(GameConfig.missing_paths(_without_key(raw, path)).has(path), "missing %s is reported" % path)
 	var no_profiles: Dictionary = raw.duplicate(true)
@@ -423,6 +442,17 @@ func _test_config_inventory() -> void:
 	_ok(cfg.ai_goal_min_turns == 3 and cfg.ai_goal_step_bonus == 12 and cfg.ai_goal_defend_threat_radius == 3, "goal duration, step bonus, and defend radius")
 	_ok(cfg.ai_threat_enabled and cfg.ai_threat_danger_pct == 100 and cfg.ai_threat_move_penalty == 60 and cfg.ai_threat_target_hex_penalty == 2, "threat map defaults")
 	_ok(cfg.ai_focus_wounded_weight == 40 and cfg.ai_focus_tile_bonus == 24 and cfg.ai_focus_tile_min_missing_pct == 30, "focus fire defaults")
+	_ok(cfg.ai_attitude_enabled and cfg.ai_attitude_clamp == 100 and cfg.ai_attitude_hostile_max == -40 and cfg.ai_attitude_wary_max == -10 and cfg.ai_attitude_friendly_min == 10, "attitude clamp and level cutoffs")
+	_ok(cfg.ai_attitude_targeting_city == -30 and cfg.ai_attitude_targeting_army == -20 and cfg.ai_attitude_near_hexes == 6 and cfg.ai_attitude_near_penalty == -10, "attitude targeting and neighbor")
+	_ok(cfg.ai_attitude_ahead_pct == 25 and cfg.ai_attitude_ahead_penalty == -10 and cfg.ai_attitude_grievance_hit == 4 and cfg.ai_attitude_grievance_kill == 15, "attitude ahead and grievance hits")
+	_ok(cfg.ai_attitude_grievance_city_hit == 6 and cfg.ai_attitude_grievance_city_capture == 40 and cfg.ai_attitude_grievance_cap == 60 and cfg.ai_attitude_grievance_decay == 3, "attitude city grievance and decay")
+	_ok(cfg.ai_attitude_base(1) == -25 and cfg.ai_attitude_base(2) == 15 and cfg.ai_attitude_base(0) == 0, "aggressive and settler bases, human has none")
+	_ok(int(cfg.ai_profiles["balanced"]["attitude_base"]) == 0 and int(cfg.ai_profiles["mage"]["attitude_base"]) == 0, "balanced and mage bases are 0")
+	_ok(GameConfig.attitude_errors(raw).is_empty(), "shipped attitude thresholds are in order")
+	var swapped: Dictionary = raw.duplicate(true)
+	(swapped["ai"] as Dictionary)["attitude_hostile_max"] = 10
+	(swapped["ai"] as Dictionary)["attitude_friendly_min"] = -40
+	_ok(_error_has(GameConfig.attitude_errors(swapped), "thresholds"), "attitude thresholds out of order fail the load")
 	_ok(cfg.ai_goal_score_expand == 45 and cfg.ai_goal_score_attack_city == 40 and cfg.ai_goal_score_hunt_army == 35 and cfg.ai_goal_score_defend == 80 and cfg.ai_goal_score_explore == 15, "goal base scores")
 	_ok(_string_list(cfg.ai_improve_lands) == "forest,hills,plains", "improve lands are forest, hills, plains")
 	_ok(_string_list(cfg.ai_worsen_lands) == "water,volcanic", "worsen lands are water and volcanic")
@@ -486,6 +516,7 @@ func _config_checklist() -> Dictionary:
 		"Agreed: orders": ["units.skip_enabled", "units.fortify_enabled", "units.fortify_defense_bonus", "units.end_turn_warns_if_unordered"],
 		"Agreed: combat flags": ["combat.hp_reduces_strength", "combat.counter_uses_defender_strength", "combat.ranged_takes_no_counter"],
 		"Agreed: rival AI": ["ai.enabled", "ai.military_target", "ai.explore_radius", "ai.found_radius", "ai.max_unit_steps", "ai.settle_threat", "ai.weight_damage", "ai.weight_kill", "ai.weight_city_damage", "ai.weight_counter", "ai.weight_open_push", "ai.weight_capture", "ai.weight_found", "ai.weight_closer", "ai.weight_explore", "ai.weight_sprint", "ai.weight_improve", "ai.weight_worsen", "ai.weight_volcanic", "ai.improve_lands", "ai.worsen_lands", "ai.min_spell_score", "ai.goal_min_turns", "ai.goal_step_bonus", "ai.goal_defend_threat_radius", "ai.goal_score_expand", "ai.goal_score_attack_city", "ai.goal_score_hunt_army", "ai.goal_score_defend", "ai.goal_score_explore", "ai.threat_enabled", "ai.threat_danger_pct", "ai.threat_move_penalty", "ai.threat_target_hex_penalty", "ai.focus_wounded_weight", "ai.focus_tile_bonus", "ai.focus_tile_min_missing_pct"],
+		"Attitude": ["ai.attitude_enabled", "ai.attitude_clamp", "ai.attitude_hostile_max", "ai.attitude_wary_max", "ai.attitude_friendly_min", "ai.attitude_targeting_city", "ai.attitude_targeting_army", "ai.attitude_near_hexes", "ai.attitude_near_penalty", "ai.attitude_ahead_pct", "ai.attitude_ahead_penalty", "ai.attitude_grievance_hit", "ai.attitude_grievance_kill", "ai.attitude_grievance_city_hit", "ai.attitude_grievance_city_capture", "ai.attitude_grievance_cap", "ai.attitude_grievance_decay"],
 		"AI personalities": _personality_paths(),
 		"Difficulty": ["difficulty.default", "difficulty.order", "difficulty.levels.easy.label", "difficulty.levels.easy.rival_extra_units", "difficulty.levels.easy.human_extra_units", "difficulty.levels.normal.label", "difficulty.levels.normal.rival_extra_units", "difficulty.levels.normal.human_extra_units", "difficulty.levels.hard.label", "difficulty.levels.hard.rival_extra_units", "difficulty.levels.hard.human_extra_units"],
 		"Event camera": ["camera.event_focus_linger_sec", "camera.event_focus_pan_sec"],
@@ -4166,6 +4197,7 @@ func _personality_paths() -> Array:
 	for profile_name in GameConfig.AI_PROFILE_IDS:
 		for field in GameConfig.AI_PROFILE_FIELDS:
 			paths.append("ai.profiles.%s.%s" % [profile_name, field])
+		paths.append("ai.profiles.%s.attitude_base" % profile_name)
 	return paths
 
 
@@ -5048,13 +5080,15 @@ func _threat_log_and_determinism() -> void:
 	events = _log_events(game.log.absolute_path)
 	var threat: Dictionary = {}
 	var goal_before := false
+	var earlier := ""
 	var previous := ""
 	for event in events:
 		var kind := str(event.get("event", ""))
 		if kind == "threat" and int(event.get("player", -1)) == 1 and not (event["sources"] as Array).is_empty():
 			threat = event
-			goal_before = previous == "goal"
+			goal_before = earlier == "goal" and previous == "attitude"
 			break
+		earlier = previous
 		previous = kind
 	var source_ids: Array = []
 	if not threat.is_empty():
@@ -5067,7 +5101,7 @@ func _threat_log_and_determinism() -> void:
 	var logged_city := -1
 	if not threat.is_empty() and (threat["cities"] as Array).size() == 1:
 		logged_city = int((threat["cities"] as Array)[0]["city_id"])
-	_ok(goal_before and source_ids.has(archer.id) and risk_ids.has(warrior.id), "the threat line follows the goal and lists the visible archer and the unit at risk")
+	_ok(goal_before and source_ids.has(archer.id) and risk_ids.has(warrior.id), "the threat line follows the attitude line and lists the visible archer and the unit at risk")
 	_ok(str(threat.get("profile", "")) == "aggressive" and logged_city == home.id, "the line names the profile and the own city")
 	RivalAI.play(game, 0)
 	var human_threat := false
@@ -5144,6 +5178,256 @@ func _wall(game: GameSetup, cell: Vector2i) -> void:
 		var neighbor := _step(cell, dir, 1)
 		if game.map.in_bounds(neighbor):
 			game.map.set_land(neighbor, "water")
+
+
+func _attitude_amount(game: GameSetup, player: int, id: String) -> int:
+	for item in game.players[player].attitude_modifiers:
+		var row := item as Dictionary
+		if str(row.get("id", "")) == id:
+			return int(row["amount"])
+	return 999999
+
+
+func _test_attitude() -> void:
+	print("[attitude]")
+	var levels := _blank_setup()
+	_ok(levels.attitude_level_name(-41) == "Hostile" and levels.attitude_level_name(-40) == "Hostile", "hostile starts at -40")
+	_ok(levels.attitude_level_name(-10) == "Wary" and levels.attitude_level_name(-39) == "Wary", "wary runs through -10")
+	_ok(levels.attitude_level_name(-9) == "Neutral" and levels.attitude_level_name(9) == "Neutral" and levels.attitude_level_name(0) == "Neutral", "neutral is -9 through 9")
+	_ok(levels.attitude_level_name(10) == "Friendly" and levels.attitude_level_name(15) == "Friendly", "friendly starts at 10")
+
+	var opening := _blank_setup()
+	opening.record_attitude(0)
+	opening.record_attitude(1)
+	opening.record_attitude(2)
+	_ok(not opening.players[0].attitude_set and opening.score_line(0) == "You %d" % opening.score(0), "the human has no attitude")
+	_ok(opening.players[1].attitude == -25 and opening.attitude_level_name(opening.players[1].attitude) == "Wary", "aggressive opens at -25 Wary")
+	_ok(opening.players[2].attitude == 15 and opening.attitude_level_name(opening.players[2].attitude) == "Friendly", "settler opens at +15 Friendly")
+	_ok(_attitude_amount(opening, 1, "temperament") == -25 and _attitude_amount(opening, 1, "targeting") == 0, "opening stores temperament and no targeting")
+	_ok(not opening.players[1].met and opening.attitude_tooltip(1).is_empty(), "unmet attitude is hidden")
+	_ok(opening.score_line(1) == "Rival 2 (aggressive) %d" % opening.score(1), "the score line has no level before first contact")
+	var origin := Vector2i(8, 8)
+	var watcher := opening.spawn_unit(0, "warrior", origin)
+	var hidden := opening.spawn_unit(1, "warrior", _step(origin, Hex.EAST, 8))
+	_ok(watcher != null and hidden != null and not opening.players[1].met, "a rival eight hexes away is not yet met")
+	var unseen := opening.use_ability(watcher, "strike", hidden.cell)
+	_ok(not unseen.is_empty() and opening.players[1].grievance == 0, "a hit on an unseen rival cannot land, so grievance does not leak")
+	var scout := opening.spawn_unit(0, "scout", _step(hidden.cell, Hex.WEST, 1))
+	_ok(scout != null and opening.players[1].met, "seeing a rival unit sets met and keeps it")
+	_ok(opening.score_line(1) == "Rival 2 (aggressive) %d · Wary" % opening.score(1), "the level appears on the score line after contact")
+	_ok(opening.attitude_tooltip(1).begins_with("Rival 2 (aggressive): Wary (-25)"), "the tooltip names the level and the number")
+	_ok(opening.attitude_tooltip(1).contains("Temperament (aggressive) -25"), "temperament is listed with its sign")
+	_ok(opening.attitude_tooltip(1).ends_with("Display only. It does not create peace."), "the tooltip says attitude is display only")
+	opening.players[1].eliminated = true
+	_ok(not opening.score_line(1).contains("Wary") and opening.attitude_tooltip(1).is_empty(), "an eliminated rival shows no attitude")
+
+	var zero := _blank_setup()
+	zero.config.ai_rival_profiles = PackedStringArray(["balanced", "settler"])
+	zero.record_attitude(1)
+	zero.players[1].met = true
+	var zero_tip := zero.attitude_tooltip(1)
+	_ok(zero_tip == "Rival 2 (balanced): Neutral (+0)\nTemperament (balanced) +0\nDisplay only. It does not create peace.", "a zero temperament is shown as +0 and other zeros are omitted")
+
+	var aimed := _blank_setup()
+	var home := aimed.found_city(aimed.spawn_unit(0, "settler", Vector2i(8, 8)))
+	var mine := aimed.spawn_unit(0, "warrior", Vector2i(14, 8))
+	var theirs := aimed.spawn_unit(2, "warrior", Vector2i(20, 8))
+	var goal := aimed.players[1].goal
+	goal.goal_type = "attack_city"
+	goal.target = home.cell
+	goal.target_id = home.id
+	aimed.record_attitude(1)
+	_ok(home != null and mine != null and theirs != null and _attitude_amount(aimed, 1, "targeting") == -30, "attack city on the human is -30")
+	aimed.players[1].met = true
+	_ok(aimed.attitude_tooltip(1).contains("Targeting your city -30"), "the tooltip says targeting your city")
+	goal.goal_type = "hunt_army"
+	goal.target = theirs.cell
+	goal.target_id = theirs.id
+	aimed.record_attitude(1)
+	_ok(_attitude_amount(aimed, 1, "targeting") == 0, "a goal aimed at the other rival adds nothing")
+	goal.target = mine.cell
+	goal.target_id = mine.id
+	aimed.record_attitude(1)
+	_ok(_attitude_amount(aimed, 1, "targeting") == -20, "hunt army on the human is -20")
+	_ok(_attitude_amount(aimed, 1, "ahead") == -10, "a human city against a city-less rival is ahead")
+	var worked := "Rival 2 (aggressive): Hostile (-55)\nTemperament (aggressive) -25\nHunting your army -20\nYou are ahead on score -10\nDisplay only. It does not create peace."
+	_ok(aimed.players[1].attitude == -55 and aimed.attitude_tooltip(1) == worked, "the worked example tooltip lists each signed reason")
+
+	var neighbor := _blank_setup()
+	neighbor.config.ai_obeys_fog = false
+	var human_city := neighbor.found_city(neighbor.spawn_unit(0, "settler", Vector2i(6, 8)))
+	var near_cell := _step(Vector2i(6, 8), Hex.EAST, 6)
+	var rival_city := neighbor.found_city(neighbor.spawn_unit(1, "settler", near_cell))
+	_ok(human_city != null and rival_city != null and Hex.distance(Hex.offset_to_axial(human_city.cell), Hex.offset_to_axial(rival_city.cell)) == 6, "the neighbor fixture is 6 hexes apart")
+	neighbor.record_attitude(1)
+	_ok(_attitude_amount(neighbor, 1, "close") == -10, "a seen human city within 6 hexes is -10")
+	var farther := _blank_setup()
+	farther.config.ai_obeys_fog = false
+	farther.found_city(farther.spawn_unit(0, "settler", Vector2i(4, 8)))
+	var far_cell := _step(Vector2i(4, 8), Hex.EAST, 7)
+	farther.found_city(farther.spawn_unit(1, "settler", far_cell))
+	farther.record_attitude(1)
+	_ok(Hex.distance(Hex.offset_to_axial(Vector2i(4, 8)), Hex.offset_to_axial(far_cell)) == 7 and _attitude_amount(farther, 1, "close") == 0, "7 hexes is not a close neighbor")
+	var fogged := _blank_setup()
+	var fog_home := fogged.found_city(fogged.spawn_unit(0, "settler", Vector2i(6, 8)))
+	var fog_rival := fogged.found_city(fogged.spawn_unit(1, "settler", _step(Vector2i(6, 8), Hex.EAST, 6)))
+	fogged.record_attitude(1)
+	_ok(fog_home != null and fog_rival != null and _attitude_amount(fogged, 1, "close") == 0, "an unseen human city is not a close neighbor")
+	var spotter := fogged.spawn_unit(1, "warrior", _step(fog_home.cell, Hex.WEST, 1))
+	fogged.record_attitude(1)
+	_ok(spotter != null and _attitude_amount(fogged, 1, "close") == -10, "close neighbor counts once the rival has seen the city")
+
+	var gap := _blank_setup()
+	gap.config.score_per_tile = 0
+	gap.config.score_per_city = 0
+	gap.config.score_per_population = 1
+	gap.config.ai_attitude_near_hexes = 0
+	for index in 5:
+		var planted := gap.found_city(gap.spawn_unit(0, "settler", Vector2i(2 + index * 4, 2)))
+		_ok(planted != null, "human city %d founded for the ahead gap" % index)
+	for index in 4:
+		var planted_rival := gap.found_city(gap.spawn_unit(1, "settler", Vector2i(2 + index * 4, 12)))
+		_ok(planted_rival != null, "rival city %d founded for the ahead gap" % index)
+	gap.record_attitude(1)
+	_ok(gap.score(0) == 5 and gap.score(1) == 4 and _attitude_amount(gap, 1, "ahead") == -10, "exactly 25 percent ahead applies the penalty")
+	var shy := _blank_setup()
+	shy.config.score_per_tile = 0
+	shy.config.score_per_city = 0
+	shy.config.score_per_population = 1
+	shy.config.ai_attitude_near_hexes = 0
+	for index in 6:
+		shy.found_city(shy.spawn_unit(0, "settler", Vector2i(2 + index * 4, 2)))
+	for index in 5:
+		shy.found_city(shy.spawn_unit(1, "settler", Vector2i(2 + index * 4, 12)))
+	shy.record_attitude(1)
+	_ok(shy.score(0) == 6 and shy.score(1) == 5 and _attitude_amount(shy, 1, "ahead") == 0, "20 percent ahead does not apply")
+	var tied := _blank_setup()
+	tied.record_attitude(1)
+	_ok(tied.score(0) == 0 and tied.score(1) == 0 and _attitude_amount(tied, 1, "ahead") == 0, "a 0-0 score is not ahead")
+
+	var fight := _blank_setup()
+	var attacker := fight.spawn_unit(0, "warrior", Vector2i(10, 10))
+	var victim := fight.spawn_unit(1, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	var bystander_hit := fight.spawn_unit(2, "warrior", Vector2i(4, 4))
+	var bystander := fight.spawn_unit(1, "warrior", _step(Vector2i(4, 4), Hex.EAST, 1))
+	_ok(fight.use_ability(bystander_hit, "strike", bystander.cell).is_empty() and fight.players[1].grievance == 0, "a rival hit on the other rival adds no grievance")
+	_ok(attacker != null and victim != null and fight.use_ability(attacker, "strike", victim.cell).is_empty() and fight.players[1].grievance == 4, "a human hit adds 4")
+	fight.players[1].grievance = 10
+	fight.record_attitude(1)
+	_ok(_attitude_amount(fight, 1, "grievance") == -10 and fight.players[1].grievance == 7, "the snapshot uses the grievance, then it decays by 3")
+	fight.record_attitude(1)
+	_ok(_attitude_amount(fight, 1, "grievance") == -7 and fight.players[1].grievance == 4, "the next rival turn decays again")
+	fight.players[1].grievance = 2
+	fight.record_attitude(1)
+	_ok(_attitude_amount(fight, 1, "grievance") == -2 and fight.players[1].grievance == 0, "decay stops at 0")
+	var capped := _blank_setup()
+	var hitter := capped.spawn_unit(0, "warrior", Vector2i(10, 10))
+	var bruised := capped.spawn_unit(1, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	capped.players[1].grievance = 58
+	_ok(hitter != null and bruised != null and capped.use_ability(hitter, "strike", bruised.cell).is_empty() and capped.players[1].grievance == 60, "grievance stops at the cap")
+	hitter.ap = capped.config.unit("warrior").ap
+	hitter.ability_cooldowns.clear()
+	_ok(capped.use_ability(hitter, "strike", bruised.cell).is_empty() and capped.players[1].grievance == 60, "a further hit stays at the cap")
+	var slain := _blank_setup()
+	var slayer := slain.spawn_unit(0, "warrior", Vector2i(10, 10))
+	var doomed := slain.spawn_unit(1, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	if doomed != null:
+		doomed.hp = 1
+	_ok(slayer != null and slain.use_ability(slayer, "strike", doomed.cell).is_empty() and slain.players[1].grievance == 19 and slain.players[1].units.is_empty(), "a killing hit adds the hit and the kill")
+	var grabbed := _blank_setup()
+	var settler := grabbed.spawn_unit(1, "settler", Vector2i(10, 10))
+	var taker := grabbed.spawn_unit(0, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	_ok(settler != null and taker != null and grabbed.move_unit(taker, settler.cell) and settler.owner == 0 and grabbed.players[1].grievance == 15, "a settler capture adds the kill amount only")
+	var shelled := _blank_setup()
+	var camp := shelled.found_city(shelled.spawn_unit(1, "settler", Vector2i(10, 10)))
+	var ram := shelled.spawn_unit(0, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	_ok(camp != null and ram != null and shelled.use_ability(ram, "strike", camp.cell).is_empty() and shelled.players[1].grievance == 6, "a city hit adds 6")
+	var seized := _blank_setup()
+	var prize := seized.found_city(seized.spawn_unit(1, "settler", Vector2i(10, 10)))
+	var captor := seized.spawn_unit(0, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	if prize != null:
+		prize.hp = 0
+	_ok(captor != null and seized.move_unit(captor, prize.cell) and prize.player == 0 and seized.players[1].grievance == 40, "a city capture adds 40")
+	var reply := _blank_setup()
+	var defender := reply.spawn_unit(0, "warrior", Vector2i(10, 10))
+	var punisher := reply.spawn_unit(1, "warrior", _step(Vector2i(10, 10), Hex.EAST, 1))
+	_ok(defender != null and punisher != null and reply.use_ability(punisher, "strike", defender.cell).is_empty() and reply.players[1].grievance == 4, "counter-damage the human deals counts as a hit")
+	var quiet := _blank_setup()
+	quiet.players[1].grievance = 10
+	quiet.config.ai_attitude_enabled = false
+	quiet.record_attitude(1)
+	_ok(not quiet.players[1].attitude_set and quiet.players[1].grievance == 10 and quiet.attitude_tooltip(1).is_empty(), "attitude off stores nothing and does not decay")
+
+	var crushed := _blank_setup()
+	crushed.config.ai_obeys_fog = false
+	crushed.config.score_per_tile = 0
+	crushed.config.score_per_population = 0
+	crushed.config.score_per_city = 10
+	var crush_rival := crushed.found_city(crushed.spawn_unit(1, "settler", Vector2i(8, 8)))
+	var crush_near := crushed.found_city(crushed.spawn_unit(0, "settler", _step(Vector2i(8, 8), Hex.EAST, 4)))
+	crushed.found_city(crushed.spawn_unit(0, "settler", Vector2i(8, 16)))
+	var crush_goal := crushed.players[1].goal
+	crush_goal.goal_type = "attack_city"
+	if crush_near != null:
+		crush_goal.target = crush_near.cell
+		crush_goal.target_id = crush_near.id
+	crushed.players[1].grievance = 60
+	crushed.record_attitude(1)
+	_ok(crush_rival != null and crushed.players[1].attitude == -100 and _attitude_amount(crushed, 1, "grievance") == -60, "the sum clamps to -100 and the grievance line stays raw")
+
+	var log_dir := _fresh_log_dir("attitude")
+	GameLog.directory_override = log_dir
+	var logged_cfg := _ai_cfg()
+	logged_cfg.log_enabled = true
+	var logged := GameSetup.start_with_seed(logged_cfg, 12345)
+	_ok(logged != null, "attitude log game built")
+	if logged != null:
+		RivalAI.play(logged, 0)
+		_ok(_count_kind(_log_events(logged.log.absolute_path), "attitude") == 0, "the human play writes no attitude line")
+		RivalAI.play(logged, 1)
+		RivalAI.play(logged, 2)
+		var events := _log_events(logged.log.absolute_path)
+		_ok(_count_kind(events, "attitude") == 2, "one attitude line per rival play")
+		var seq: PackedStringArray = []
+		var attitude_row: Dictionary = {}
+		for event in events:
+			if not (event is Dictionary):
+				continue
+			var row: Dictionary = event
+			if int(row.get("player", -1)) != 1:
+				continue
+			seq.append(str(row.get("event", "")))
+			if str(row.get("event", "")) == "attitude":
+				attitude_row = row
+		var attitude_at := seq.find("attitude")
+		_ok(attitude_at > 0 and attitude_at + 1 < seq.size() and seq[attitude_at - 1] == "goal" and seq[attitude_at + 1] == "threat", "attitude sits after the goal lines and before threat")
+		var ids_ok := false
+		if not attitude_row.is_empty():
+			var mods: Array = attitude_row["modifiers"]
+			var ids: PackedStringArray = ["temperament", "targeting", "close", "grievance", "ahead"]
+			ids_ok = mods.size() == 5
+			if ids_ok:
+				for index in ids.size():
+					if str((mods[index] as Dictionary).get("id", "")) != ids[index]:
+						ids_ok = false
+			_ok(str(attitude_row.get("player_name", "")) == "Rival 2" and str(attitude_row.get("profile", "")) == "aggressive", "the attitude line names the rival and the profile")
+			_ok(int(attitude_row.get("value", 999)) == logged.players[1].attitude and str(attitude_row.get("level", "")) == logged.attitude_level_name(logged.players[1].attitude), "the log value and level match the stored attitude")
+			_ok(bool(attitude_row.get("met", true)) == logged.players[1].met, "the log records met")
+		_ok(ids_ok, "the log lists all five modifiers in order")
+	GameLog.directory_override = ""
+
+	var on_cfg := _ai_cfg()
+	var off_cfg := _ai_cfg()
+	off_cfg.ai_attitude_enabled = false
+	var on_game := GameSetup.start_with_seed(on_cfg, 12345)
+	var off_game := GameSetup.start_with_seed(off_cfg, 12345)
+	_ok(on_game != null and off_game != null, "attitude on and off share the seed")
+	if on_game != null and off_game != null:
+		_ai_rounds(on_game, 4)
+		_ai_rounds(off_game, 4)
+		_ok(_ai_fingerprint(on_game) == _ai_fingerprint(off_game), "the same seed plays the same actions with attitude on and off")
+		_ok(on_game.players[1].attitude_set and on_game.players[2].attitude_set and not on_game.players[0].attitude_set, "only rivals store an attitude")
+		_ok(not off_game.players[1].attitude_set and not off_game.players[2].attitude_set, "attitude off leaves the value unset")
 
 
 func _test_difficulty() -> void:

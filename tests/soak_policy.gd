@@ -499,6 +499,9 @@ func _view_ok(game: Node, setup: GameSetup) -> String:
 		if label == null or not label.visible or label.text != expected:
 			var shown := "" if label == null else label.text
 			return _fail(setup, "score %d '%s' expected %s" % [index, shown, expected])
+		var tip := setup.attitude_tooltip(index)
+		if label.tooltip_text != tip or label.mouse_filter != Control.MOUSE_FILTER_STOP:
+			return _fail(setup, "score %d tooltip '%s' expected %s" % [index, label.tooltip_text, tip])
 	return ""
 
 
