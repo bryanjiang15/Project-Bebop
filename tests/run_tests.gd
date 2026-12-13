@@ -46,6 +46,7 @@ func _init() -> void:
 	_test_rival_ai()
 	_test_attitude()
 	_test_difficulty()
+	_test_art_cues()
 	_test_event_camera()
 	if _deferred_left == 0:
 		_finish_tests()
@@ -6022,10 +6023,11 @@ func _event_fx_survives_refresh() -> void:
 	}
 	view.call("_play_focus_fx", notice)
 	var flash := _live_fx(layer, false)
-	var number := _live_fx(layer, true) as Label
-	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "linger spawns one flash and one number")
-	_ok(number != null and number.get_theme_font_size("font_size") == 44, "damage number font size is 44")
-	_ok(number != null and number.get_theme_constant("outline_size") == 12, "damage number outline is 12")
+	var number := _live_fx(layer, true) as FrameStrip
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "linger spawns one flash and one damage popup")
+	_ok(number != null and number.cat == "damage" and number.hframes == 6, "damage popup is the 6-frame strip")
+	_ok(number != null and str(number.texture.resource_path).ends_with("popup_damage.png"), "damage popup uses the arcade strip")
+	_ok(_hit_fx_labels(layer) == 0, "the red -N label is gone")
 	view.call("_refresh_board")
 	_ok(
 		is_instance_valid(flash)
@@ -6053,8 +6055,8 @@ func _event_fx_survives_refresh() -> void:
 	}
 	view.call("_play_focus_fx", notice)
 	flash = _live_fx(layer, false)
-	number = _live_fx(layer, true) as Label
-	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "a killed unit still spawns one tile flash and one number")
+	number = _live_fx(layer, true) as FrameStrip
+	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "a killed unit still spawns one tile flash and one damage popup")
 	view.call("_refresh_board")
 	_ok(
 		is_instance_valid(flash)
@@ -6064,9 +6066,16 @@ func _event_fx_survives_refresh() -> void:
 		and _fx_counts(layer) == Vector2i(1, 1),
 		"a killed unit's flash and number survive refresh"
 	)
-	flash.call("_process", 10.0)
-	number.call("_process", 10.0)
-	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "the kill FX finish and free normally")
+	if number != null:
+		var ground: Vector2 = (view.get_node("%Map") as TileMapLayer).map_to_local(dead_cell)
+		var bottom := number.position.y + number.frame_size().y
+		_ok(is_equal_approx(bottom, ground.y - FrameStrip.LANE_UNIT), "the damage popup sits one unit lane above the ground point")
+	if flash != null:
+		flash.call("_process", 10.0)
+	if number != null:
+		number.call("_process", 10.0)
+	_ok(flash != null and number != null and flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "the kill FX finish and free normally")
+	_check_arcade_board(view, layer, setup)
 	view.queue_free()
 	GameLog.directory_override = ""
 	_deferred_left -= 1
@@ -6080,22 +6089,217 @@ func _fx_counts(layer: Node) -> Vector2i:
 	for child in layer.get_children():
 		if child.is_queued_for_deletion():
 			continue
-		if child is Label:
+		if child is FrameStrip and str((child as FrameStrip).cat) == "damage":
 			numbers += 1
-		else:
+		elif not (child is FrameStrip):
 			flashes += 1
 	return Vector2i(flashes, numbers)
+
+
+func _hit_fx_labels(layer: Node) -> int:
+	var labels := 0
+	for child in layer.get_children():
+		if child is Label:
+			labels += 1
+	return labels
 
 
 func _live_fx(layer: Node, want_number: bool) -> Node:
 	for child in layer.get_children():
 		if child.is_queued_for_deletion():
 			continue
-		if want_number and child is Label:
+		if want_number and child is FrameStrip and str((child as FrameStrip).cat) == "damage":
 			return child
-		if not want_number and not (child is Label):
+		if not want_number and not (child is FrameStrip):
 			return child
 	return null
+
+
+func _test_art_cues() -> void:
+	print("[art cues]")
+	var size := Vector2(40, 30)
+	var ground := Vector2(200, 300)
+	var unit_pos := FrameStrip.place(size, ground, "unit", [], 0, 0.0)
+	_ok(is_equal_approx(unit_pos.x, 180.0) and is_equal_approx(unit_pos.y, 210.0), "a unit popup starts 60px above the ground point")
+	var city_pos := FrameStrip.place(size, ground, "city", [], 0, 0.0)
+	_ok(is_equal_approx(city_pos.y, 300.0 - FrameStrip.LANE_CITY - size.y), "a city popup starts 78px above the ground point")
+	var tile_size := Vector2(40, 20)
+	var tile_pos := FrameStrip.place(tile_size, ground, "tile", [], 0, 0.0)
+	_ok(is_equal_approx(tile_pos.y, 300.0 - FrameStrip.LANE_TILE - tile_size.y), "a tile popup starts 52px above the ground point")
+	var blocked: Array[Rect2] = [Rect2(tile_pos, tile_size)]
+	var nudged := FrameStrip.place(tile_size, ground, "tile", blocked, 1, 0.0)
+	_ok(is_equal_approx(nudged.y, tile_pos.y) and not is_equal_approx(nudged.x, tile_pos.x), "an overlap nudges sideways before it rises")
+	_ok(absf(nudged.x + tile_size.x * 0.5 - ground.x) <= FrameStrip.HEX_FACE, "the sideways nudge stays over the hex")
+
+	var game := _blank_setup("plains")
+	var site := Vector2i(8, 8)
+	var city := game.found_city(game.spawn_unit(0, "settler", site))
+	city.population = 3
+	city.food_stored = 0
+	game.config.growth_base = 1
+	game.config.growth_per_population = 0
+	game.config.food_per_population = 0
+	game.call("_resolve_city", city)
+	var events := game.take_art_events()
+	_ok(city.population >= GameSetup.TOWN_POPULATION and events.size() == 1 and str(events[0]["cat"]) == "town" and events[0]["cell"] == site, "reaching population 4 queues one town popup")
+	game.call("_resolve_city", city)
+	_ok(game.take_art_events().is_empty(), "staying at town size does not queue another town popup")
+	var plot := _step(site, Hex.EAST, 1)
+	game.config.granary_cost = 1
+	_ok(game.enqueue(city, "granary", plot).is_empty(), "granary queues for the building popup")
+	game.call("_apply_production", city, 5)
+	events = game.take_art_events()
+	_ok(events.size() == 1 and str(events[0]["cat"]) == "building" and events[0]["cell"] == plot, "a finished building queues one popup on its tile")
+	game.call("_apply_production", city, 5)
+	_ok(game.take_art_events().is_empty(), "an empty queue does not queue another building popup")
+
+	game.players[0].mana = 100
+	var target := _step(site, Hex.EAST, 1)
+	for hex in Hex.disk(Hex.offset_to_axial(target), 1):
+		var cell := Hex.axial_to_offset(hex)
+		if game.map.in_bounds(cell):
+			game.map.set_land(cell, "plains")
+	_ok(game.cast_spell(0, "grow_forest", target, Hex.EAST).is_empty(), "grow forest casts")
+	events = game.take_art_events()
+	_ok(events.size() == 1 and events[0]["cell"] == target and str(events[0]["spell"]) == "grow_forest" and str(events[0]["from"]) == "plains", "one terrain popup is queued at the target tile")
+	var changed: Array = events[0]["changed"]
+	_ok(changed.size() > 1 and not changed.has(city.cell), "the cast still changes the disk, and the city center stays skipped")
+	for hex in Hex.disk(Hex.offset_to_axial(target), 1):
+		var cell := Hex.axial_to_offset(hex)
+		if game.map.in_bounds(cell):
+			game.map.set_land(cell, "forest")
+	game.players[0].casts_this_turn = 0
+	game.players[0].spell_cooldowns.erase("grow_forest")
+	_ok(game.cast_spell(0, "grow_forest", target, Hex.EAST).is_empty(), "grow forest casts again on forest")
+	events = game.take_art_events()
+	_ok(events.size() == 1 and (events[0]["changed"] as Array).is_empty(), "a cast that changes nothing still queues one popup")
+	var hills := _step(site, Hex.WEST, 1)
+	for hex in Hex.disk(Hex.offset_to_axial(hills), 1):
+		var cell := Hex.axial_to_offset(hex)
+		if game.map.in_bounds(cell) and cell != city.cell:
+			game.map.set_land(cell, "plains")
+	game.players[0].casts_this_turn = 0
+	_ok(game.cast_spell(0, "raise_hills", hills, Hex.EAST).is_empty(), "raise hills casts")
+	events = game.take_art_events()
+	_ok(events.size() == 1 and events[0]["cell"] == hills and (events[0]["changed"] as Array).size() > 1, "raise hills queues one popup, not one per tile")
+	game.players[0].mana = 0
+	game.players[0].casts_this_turn = 0
+	_ok(not game.cast_spell(0, "ignite", hills, Hex.EAST).is_empty() and game.take_art_events().is_empty(), "a rejected cast queues no popup")
+
+
+func _spawn_art_settler(setup: GameSetup) -> PlayerState.UnitState:
+	for unit in setup.players[setup.human_index].units:
+		if unit.unit_type == "settler":
+			unit.ap = maxi(unit.ap, 1)
+			if setup.can_found(unit).is_empty():
+				return unit
+	for row in setup.map.height:
+		for col in setup.map.width:
+			var cell := Vector2i(col, row)
+			var land := setup.map.land_at(cell)
+			if land == "water" or land == "volcanic":
+				continue
+			if setup.city_at_cell(cell) != null:
+				continue
+			var settler := setup.spawn_unit(setup.human_index, "settler", cell)
+			if settler == null:
+				continue
+			settler.ap = maxi(settler.ap, 1)
+			if setup.can_found(settler).is_empty():
+				return settler
+			setup.players[setup.human_index].units.erase(settler)
+	return null
+
+
+func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
+	var settler := _spawn_art_settler(setup)
+	var city := setup.found_city(settler) if settler != null else null
+	_ok(city != null, "the board can found a city for the art check")
+	if city == null:
+		return
+	city.population = 3
+	view.call("_refresh_actors")
+	var marker := (view.get_node("%Actors") as Node2D).get_node_or_null("City_%d" % city.id) as Node2D
+	var sprite := marker.get_node("Sprite") as Sprite2D if marker != null else null
+	_ok(sprite != null and str(sprite.texture.resource_path).ends_with("city_village.png"), "population 3 uses the village sprite")
+	city.population = 4
+	view.call("_refresh_actors")
+	marker = (view.get_node("%Actors") as Node2D).get_node_or_null("City_%d" % city.id) as Node2D
+	sprite = marker.get_node("Sprite") as Sprite2D if marker != null else null
+	_ok(sprite != null and str(sprite.texture.resource_path).ends_with("city_town.png"), "population 4 uses the town sprite")
+	if sprite != null:
+		var mask: Texture2D = (sprite.material as ShaderMaterial).get_shader_parameter("team_mask")
+		_ok(mask != null and str(mask.resource_path).ends_with("city_town_mask.png"), "the town sprite uses the town tint mask")
+
+	city.population = 3
+	city.food_stored = 0
+	setup.config.growth_base = 1
+	setup.config.growth_per_population = 0
+	setup.config.food_per_population = 0
+	setup.take_art_events()
+	setup.call("_resolve_city", city)
+	view.call("_refresh_board")
+	_ok(city.population >= 4 and _strip_count(layer, "town") == 1, "the town threshold plays one TOWN! popup")
+	var plot := city.cell
+	for cell in setup.territory_cells(city):
+		if cell != city.cell:
+			plot = cell
+			break
+	setup.map.set_land(plot, "plains")
+	setup.config.granary_cost = 1
+	_ok(setup.enqueue(city, "granary", plot).is_empty(), "the art check can queue a granary")
+	setup.take_art_events()
+	setup.call("_apply_production", city, 5)
+	view.call("_refresh_board")
+	_ok(_strip_count(layer, "building") == 1, "a finished building plays one building popup")
+	var building_popup := _first_strip(layer, "building")
+	_ok(building_popup != null and str(building_popup.texture.resource_path).ends_with("popup_building.png"), "the building popup uses the building strip")
+
+	for child in layer.get_children():
+		if child is FrameStrip:
+			child.call("_process", 10.0)
+	setup.players[setup.human_index].mana = 80
+	setup.players[setup.human_index].casts_this_turn = 0
+	var target := plot
+	for hex in Hex.disk(Hex.offset_to_axial(target), 1):
+		var cell := Hex.axial_to_offset(hex)
+		if setup.map.in_bounds(cell):
+			setup.map.set_land(cell, "plains")
+	_ok(setup.cast_spell(setup.human_index, "grow_forest", target, Hex.EAST).is_empty(), "the board can cast grow forest")
+	var queued: Array = setup._art_events
+	_ok(queued.size() == 1, "the cast queued one terrain event")
+	var changed_n := 0
+	if queued.size() == 1:
+		changed_n = (queued[0]["changed"] as Array).size()
+	view.call("_refresh_board")
+	_ok(_strip_count(layer, "terrain") == 1, "one terrain popup plays for the cast")
+	_ok(_strip_count(layer, "vfx") == changed_n and changed_n > 1, "grow forest plays one burst per changed tile")
+	var terrain := _first_strip(layer, "terrain")
+	_ok(terrain != null and str(terrain.texture.resource_path).ends_with("popup_terrain_long.png"), "plains to forest uses the long terrain strip")
+	var vfx := _first_strip(layer, "vfx")
+	_ok(vfx != null and vfx.hframes == 8 and str(vfx.texture.resource_path).ends_with("vfx_grow_forest.png"), "the burst is the 8-frame grow-forest sheet")
+	for child in layer.get_children():
+		if child is FrameStrip and not child.is_queued_for_deletion():
+			child.call("_process", 10.0)
+
+
+func _first_strip(layer: Node, cat: String) -> FrameStrip:
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if child is FrameStrip and str((child as FrameStrip).cat) == cat:
+			return child
+	return null
+
+
+func _strip_count(layer: Node, cat: String) -> int:
+	var count := 0
+	for child in layer.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if child is FrameStrip and str((child as FrameStrip).cat) == cat:
+			count += 1
+	return count
 
 
 func _fx_pair(cam: EventCamera, cell: Vector2i, lost: int, after: int, cause: String) -> bool:

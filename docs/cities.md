@@ -13,7 +13,7 @@ End Turn and the Enter key are still one global clock. Living rivals act first, 
 
 After every city has resolved, each player's mana pool gains the sum of its cities' snapshotted mana. A player with no cities gains 0. Idle units then heal, volcanic damage is applied, spell cooldowns tick once, the turn counter increments, and movement refills. The volcanic rule is in `docs/combat.md`.
 
-A newly finished building changes yields on the next turn. The same turn's snapshot was taken before it existed, so a Mana Well completed this turn is paid on the next End Turn. The top bar's per-turn figure reads the live building list, so it shows the new rate as soon as the building exists.
+A newly finished building changes yields on the next turn and queues one building popup on its tile. The popup is not drawn on a tile the human has not revealed. The same turn's snapshot was taken before it existed, so a Mana Well completed this turn is paid on the next End Turn. The top bar's per-turn figure reads the live building list, so it shows the new rate as soon as the building exists.
 
 ## Yields
 
@@ -36,7 +36,7 @@ A Granary adds `buildings.granary_food` to the city. A Lumber Mill adds `buildin
 
 ## Growth
 
-Surplus is food minus `city.food_per_population * population`. The threshold is `city.growth_base + city.growth_per_population * population` (shipped `8 + 4 × population`). Surplus is added to the stored bar. Each time the bar reaches the threshold, population increases by 1 and that threshold is subtracted, then the threshold is read again for the new population. Leftover food can cross more than one threshold in the same turn.
+Surplus is food minus `city.food_per_population * population`. The threshold is `city.growth_base + city.growth_per_population * population` (shipped `8 + 4 × population`). Surplus is added to the stored bar. Each time the bar reaches the threshold, population increases by 1 and that threshold is subtracted, then the threshold is read again for the new population. Leftover food can cross more than one threshold in the same turn. The map sprite is `city_village` until population reaches 4 (`GameSetup.TOWN_POPULATION`), then `city_town`. Crossing that line queues one building popup.
 
 When `growth.shortfall_drains_bar` is true, a negative surplus drains the bar. If the bar would go below 0, it becomes 0 and the city loses `growth.starve_population_loss` population, not below `growth.starve_population_min`. That loss happens once per turn. A settler's population cost is separate and is taken when the settler finishes.
 

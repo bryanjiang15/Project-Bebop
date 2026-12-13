@@ -10,11 +10,11 @@ Notion is the source of truth for design. Copies live in `docs/`. If the brief a
 scenes/           main_menu.tscn, game.tscn, victory.tscn, defeat.tscn
 scenes/ui/        menu_button.tscn (instanced buttons), queue_row.tscn, spell_button.tscn, ability_button.tscn
 scenes/actors/    unit.tscn (instanced once per visible unit), hp_bar.tscn
-scenes/view/      move_highlight.tscn, city_marker.tscn, border_segment.tscn, building_marker.tscn, construction_marker.tscn, hit_flash.tscn, damage_number.tscn
+scenes/view/      move_highlight.tscn, city_marker.tscn, border_segment.tscn, building_marker.tscn, construction_marker.tscn, hit_flash.tscn, info_popup.tscn, forest_vfx.tscn
 scripts/core/     RefCounted rules: hex.gd, game_config.gd, map_state.gd, map_generator.gd, player_state.gd, fog_state.gd, game_setup.gd, pathfinder.gd, map_city.gd, city_rules.gd, combat.gd, spells.gd, score.gd, match_result.gd, game_log.gd, rival_ai.gd
 scripts/view/     rendering and input, including fog_overlay.gd and event_camera.gd
 config/game_config.json
-assets/art/       greybox art v0.2, bebop_tileset.tres, team_tint.gdshader
+assets/art/       arcade pixel set, bebop_tileset.tres, team_tint.gdshader, arcade/ popups and grow-forest VFX
 tests/            run_tests.gd, expect_missing_key.gd, smoke_game.gd, smoke_log.gd, soak_games.gd, soak_ai.gd, personality_compare.gd, goal_compare.gd, difficulty_compare.gd, ai_end_turn.gd, scene_driver.gd, soak_policy.gd, soak_invariants.gd, capture_ticket20.gd, capture_ticket23.gd, capture_ticket34.gd
 docs/
 ```
@@ -64,7 +64,7 @@ Rival units are drawn only while their tile is visible. A rival city is drawn on
 
 The camera starts centered on the human settler, at `camera.default_zoom`.
 
-After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. At linger start the view flashes the tile (`hit_flash.tscn`) and shows a floating `-N` (`damage_number.tscn`, font size 44) from the notice's `hp_lost`, both under `%HitFx` so a board refresh does not wipe them. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
+After the rival turn and End Turn resolve, and after the human casts, the view plays one focus per visible human unit or city that lost HP to an attack, a spell, or volcanic ground. The queue is `EventCamera`. `camera.event_focus_pan_sec` (0.3) pans to each event and back to the saved position. `camera.event_focus_linger_sec` (1.5) holds after the pan arrives. At linger start the view flashes the tile (`hit_flash.tscn`) and plays the arcade damage popup (`info_popup.tscn`, `popup_damage.png`) under `%HitFx` so a board refresh does not wipe them. Camera and skip input is ignored while that plays. Headless time stays zero unless `honor_timing_in_headless` is set. The orders pan runs after the return. See `docs/combat.md`.
 
 ## Movement and founding
 
@@ -83,7 +83,7 @@ Found is an order on `%AbilityBar`, labeled Found, with hotkey B (`found_city`).
 
 Distance is center to center. Less than `city.min_distance` rejects, including a city under fog. Exactly that distance accepts. Found needs at least 1 AP. The settler is then removed. The city stores population 1 and claims a disk of `city.border_start_radius`. Water is claimed only when `borders.can_claim_water` is true. An owned tile is left alone when `borders.can_claim_owned_tiles` is false. Own territory can be founded on when the distance rule passes. Names come from `players.city_names`, one non-empty list per player. Past the end of a list, the last name is reused with a number (`Only`, then `Only 2`).
 
-Cities are instances of `scenes/view/city_marker.tscn` on `Actors`, tinted with the owner's color. Territory edges are instances of `scenes/view/border_segment.tscn` under `%Borders`, one segment per outer edge of an explored owned tile. `players.city_names` is one non-empty name list per player. Details of movement and founding live in `docs/movement_and_founding.md`.
+Cities are instances of `scenes/view/city_marker.tscn` on `Actors`, tinted with the owner's color. Population below 4 draws `city_village`; 4 or more draws `city_town` and its mask. Crossing that line plays the building popup (`TOWN!`). A finished building plays the same strip on its tile. Territory edges are instances of `scenes/view/border_segment.tscn` under `%Borders`, one segment per outer edge of an explored owned tile. `players.city_names` is one non-empty name list per player. Details of movement and founding live in `docs/movement_and_founding.md`.
 
 ## Combat and orders
 

@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/view/frame_strip.gd" id="1_script"]
+
+[node name="ForestVfx" type="Sprite2D"]
+z_index = 10
+centered = true
+script = ExtResource("1_script")
