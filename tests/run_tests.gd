@@ -5614,6 +5614,7 @@ func _test_event_camera() -> void:
 	_event_terrain()
 	_event_timing()
 	_event_hit_fx()
+	_event_focus_opens_orders_after_return()
 
 
 func _event_attacks() -> void:
@@ -5988,6 +5989,80 @@ func _event_hit_fx() -> void:
 	_ok(not cam.playing() and cam.fx.is_empty(), "non-focused events spawn no flash and no damage number")
 	_deferred_left += 1
 	call_deferred("_event_fx_survives_refresh")
+
+
+func _event_focus_opens_orders_after_return() -> void:
+	_deferred_left += 1
+	call_deferred("_event_focus_opens_orders_after_return_deferred")
+
+
+## The view sets then_opening after an end-turn damage focus. When the event
+## camera returns, the regular orders flow must resume instead of leaving no
+## unit or city selected for the player.
+func _event_focus_opens_orders_after_return_deferred() -> void:
+	GameLog.directory_override = "/tmp/bebop-event-opening-logs"
+	DirAccess.make_dir_recursive_absolute("/tmp/bebop-event-opening-logs")
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	root.add_child(view)
+	await process_frame
+	view.set("honor_timing_in_headless", true)
+	var setup := view.get("setup") as GameSetup
+	_ok(setup != null, "the game view has a setup for the focus opening test")
+	if setup == null:
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	var needing := setup.items_needing_orders(setup.human_index)
+	_ok(not needing.is_empty(), "the new turn has an item that needs orders")
+	if needing.is_empty():
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	var first: Dictionary = needing[0]
+	var first_kind := str(first["kind"])
+	var first_id := int(first["id"])
+	var focus_cell := Vector2i.ZERO
+	if first_kind == GameSetup.ORDERS_CITY:
+		var city := first.get("city") as MapCity
+		focus_cell = city.cell if city != null else Vector2i.ZERO
+	else:
+		var unit := first.get("unit") as PlayerState.UnitState
+		focus_cell = unit.cell if unit != null else Vector2i.ZERO
+	view.set("_selected_id", -1)
+	view.set("_selected_city_id", -1)
+	setup._focus_notices.append({
+		"cause": GameSetup.FOCUS_ATTACK,
+		"cell": focus_cell,
+		"owner": setup.human_index,
+		"kind": first_kind,
+		"killed": false,
+		"hp_lost": 5,
+		"hp_after": 95,
+		"batch": 1,
+		"seq": 1,
+	})
+	_ok(bool(view.call("_start_focus", true)), "the view starts a damage focus with opening queued")
+	for _i in 8:
+		view.call("_process", 100.0)
+	var picked := false
+	if first_kind == GameSetup.ORDERS_CITY:
+		picked = int(view.get("_selected_city_id")) == first_id
+	else:
+		picked = int(view.get("_selected_id")) == first_id
+	_ok(picked, "after focus returns, the view selects the first item still needing orders")
+	_ok(not bool(view.call("_focus_playing")), "the focus sequence drained before orders resumed")
+	view.queue_free()
+	GameLog.directory_override = ""
+	_deferred_left -= 1
+	if _deferred_left == 0:
+		_finish_tests()
 
 
 ## Hit flash and damage number parent under HitFx, so a board rebuild during
