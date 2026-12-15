@@ -49,4 +49,4 @@ GitHub Actions runs those checks and exports an unsigned universal macOS build (
 
 ## Config and art
 
-All tunables are in `config/game_config.json`. Tile size and texture origin live only on `assets/art/bebop_tileset.tres` (face 128×108, origin `(0, -4)`). The greybox art in `assets/art/` is already isometric. See `AGENTS.md`.
+All tunables are in `config/game_config.json`. Tile size and texture origin live only on `assets/art/bebop_tileset.tres` (face 128×108, origin `(0, -4)`). The arcade art in `assets/art/` uses that same hex geometry. See `AGENTS.md`.
