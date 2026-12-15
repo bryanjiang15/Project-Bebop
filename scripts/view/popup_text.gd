@@ -19,10 +19,15 @@ const PLATE_BUILDING: Texture2D = preload("res://assets/art/arcade/popup_buildin
 const PLATE_TERRAIN: Texture2D = preload("res://assets/art/arcade/popup_terrain_plate.png")
 const PLATE_TERRAIN_LONG: Texture2D = preload("res://assets/art/arcade/popup_terrain_long_plate.png")
 const CARET: Texture2D = preload("res://assets/art/arcade/popup_caret.png")
-const FONT_WHITE: FontFile = preload("res://assets/art/arcade/popup_font.fnt")
-const FONT_BUILDING: FontFile = preload("res://assets/art/arcade/popup_font_building.fnt")
-const FONT_DAMAGE: FontFile = preload("res://assets/art/arcade/popup_font_damage.fnt")
-const FONT_TERRAIN: FontFile = preload("res://assets/art/arcade/popup_font_terrain.fnt")
+const _FONT_WHITE := "res://assets/art/arcade/popup_font.bmfont"
+const _FONT_BUILDING := "res://assets/art/arcade/popup_font_building.bmfont"
+const _FONT_DAMAGE := "res://assets/art/arcade/popup_font_damage.bmfont"
+const _FONT_TERRAIN := "res://assets/art/arcade/popup_font_terrain.bmfont"
+
+static var FONT_WHITE: FontFile
+static var FONT_BUILDING: FontFile
+static var FONT_DAMAGE: FontFile
+static var FONT_TERRAIN: FontFile
 
 ## Frame-0 stars on the damage blank, relative to the contract anchors.
 const SPARK_WHITE := Color(248.0 / 255.0, 244.0 / 255.0, 232.0 / 255.0, 1.0)
@@ -120,8 +125,22 @@ static func prepare_fonts() -> void:
 	if _fonts_ready:
 		return
 	_fonts_ready = true
-	for font in [FONT_WHITE, FONT_BUILDING, FONT_DAMAGE, FONT_TERRAIN]:
-		font.set_fixed_size_scale_mode(TextServer.FIXED_SIZE_SCALE_INTEGER_ONLY)
+	# Loaded here, not through the BMFont importer. That importer rewrites the
+	# atlas import and headless import then reports a null texture.
+	FONT_WHITE = _load_font(_FONT_WHITE)
+	FONT_BUILDING = _load_font(_FONT_BUILDING)
+	FONT_DAMAGE = _load_font(_FONT_DAMAGE)
+	FONT_TERRAIN = _load_font(_FONT_TERRAIN)
+
+
+static func _load_font(path: String) -> FontFile:
+	var font := FontFile.new()
+	var err := font.load_bitmap_font(path)
+	if err != OK:
+		push_error("popup font failed to load: %s" % path)
+	font.set_allow_system_fallback(false)
+	font.set_fixed_size_scale_mode(TextServer.FIXED_SIZE_SCALE_INTEGER_ONLY)
+	return font
 
 
 static func font_for(kind: String, frame: int) -> FontFile:

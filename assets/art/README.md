@@ -17,7 +17,7 @@ The in-game pixels are the arcade set (signed off Dec 13, 2026, hills v3). Hex g
 | `arcade/popup_terrain_blank.png` | 972×46, 6 frames | Short terrain plate. No label. |
 | `arcade/popup_terrain_long_blank.png` | 954×34, 6 frames | Long terrain plate, 1x metrics. No label. |
 | `arcade/popup_*_plate.png`, `popup_caret.png` | 48×32 (long plate 48×20), caret 9×5 | Stretch plate and caret for a label wider than that strip's text box. |
-| `arcade/popup_font.png`, `popup_font*.fnt` | 441×61 | Popup font. White, building, damage, and terrain bands. |
+| `arcade/popup_font.png`, `popup_font*.bmfont` | 441×61 | Popup font. White, building, damage, and terrain bands. The description files are `.bmfont` so Godot's BMFont importer does not claim the atlas. |
 | `arcade/vfx_grow_forest.png` | 1024×128 | Grow Forest burst, 8 frames of 128×128 |
 
 The view draws the label in `scripts/view/popup_text.gd`. Damage is `-%d` from `hp_lost` (white on frame 0, lava after). Terrain is the resulting land name. A finished building uses its name; the village-to-town popup stays `TOWN!`. There is no upgrade strip in the game.
