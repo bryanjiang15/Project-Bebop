@@ -12,11 +12,15 @@ The in-game pixels are the arcade set (signed off Dec 13, 2026, hills v3). Hex g
 | `unit_settler.png`, `unit_scout.png`, `unit_warrior.png`, `unit_archer.png` | 64×72 | Chibi units, with a matching `*_mask.png` |
 | `unit_sheet.png` / `unit_sheet_mask.png` | 256×72 | The four units in one strip |
 | `city_village.png`, `city_town.png` | 128×128 | Village below population 4, town at 4 or more. Roofs use the mask. |
-| `arcade/popup_damage.png` | 6 frames | Damage popup. The baked label is the example `-3`. |
-| `arcade/popup_building.png` | 6 frames | Building popup. The baked label is `TOWN!`. |
-| `arcade/popup_terrain.png` | 6 frames | Short terrain popup. The baked label is `FOREST`. |
-| `arcade/popup_terrain_long.png` | 6 frames | Long terrain popup. The baked label is `PLAINS>FOREST`. |
+| `arcade/popup_damage_blank.png` | 540×46, 6 frames | Damage plate, icon, caret, and shake. No label. |
+| `arcade/popup_building_blank.png` | 852×46, 6 frames | Building plate, icon, and caret. No label. |
+| `arcade/popup_terrain_blank.png` | 972×46, 6 frames | Short terrain plate. No label. |
+| `arcade/popup_terrain_long_blank.png` | 954×34, 6 frames | Long terrain plate, 1x metrics. No label. |
+| `arcade/popup_*_plate.png`, `popup_caret.png` | 48×32 (long plate 48×20), caret 9×5 | Stretch plate and caret for a label wider than that strip's text box. |
+| `arcade/popup_font.png`, `popup_font*.fnt` | 441×61 | Popup font. White, building, damage, and terrain bands. |
 | `arcade/vfx_grow_forest.png` | 1024×128 | Grow Forest burst, 8 frames of 128×128 |
+
+The view draws the label in `scripts/view/popup_text.gd`. Damage is `-%d` from `hp_lost` (white on frame 0, lava after). Terrain is the resulting land name. A finished building uses its name; the village-to-town popup stays `TOWN!`. There is no upgrade strip in the game.
 
 Frame width of a popup or the burst is the sheet width divided by the frame count. No margin, no separation.
 

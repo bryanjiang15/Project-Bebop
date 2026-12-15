@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dxyd2lwbyraov"
-path="res://.godot/imported/popup_terrain_long.png-d434c5e7e18324efe3690bdb2c00fc67.ctex"
+uid="uid://dr1hnf7r23o83"
+path="res://.godot/imported/popup_terrain_long_plate.png-480d70667c8b38bb805627131b8693bc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/arcade/popup_terrain_long.png"
-dest_files=["res://.godot/imported/popup_terrain_long.png-d434c5e7e18324efe3690bdb2c00fc67.ctex"]
+source_file="res://assets/art/arcade/popup_terrain_long_plate.png"
+dest_files=["res://.godot/imported/popup_terrain_long_plate.png-480d70667c8b38bb805627131b8693bc.ctex"]
 
 [params]
 

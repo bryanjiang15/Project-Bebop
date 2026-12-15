@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bu80glsf56kek"
-path="res://.godot/imported/popup_damage.png-deef82d86d60db9388f15fc95809c661.ctex"
+uid="uid://dnpl4jgbsu67c"
+path="res://.godot/imported/popup_building_plate.png-492a33c2b3304d171150c494fa3bf354.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/arcade/popup_damage.png"
-dest_files=["res://.godot/imported/popup_damage.png-deef82d86d60db9388f15fc95809c661.ctex"]
+source_file="res://assets/art/arcade/popup_building_plate.png"
+dest_files=["res://.godot/imported/popup_building_plate.png-492a33c2b3304d171150c494fa3bf354.ctex"]
 
 [params]
 

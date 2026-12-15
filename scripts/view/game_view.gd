@@ -53,10 +53,6 @@ const _CONSTRUCTION_SCENE: PackedScene = preload("res://scenes/view/construction
 const _HIT_FLASH_SCENE: PackedScene = preload("res://scenes/view/hit_flash.tscn")
 const _POPUP_SCENE: PackedScene = preload("res://scenes/view/info_popup.tscn")
 const _VFX_SCENE: PackedScene = preload("res://scenes/view/forest_vfx.tscn")
-const _POPUP_DAMAGE: Texture2D = preload("res://assets/art/arcade/popup_damage.png")
-const _POPUP_BUILDING: Texture2D = preload("res://assets/art/arcade/popup_building.png")
-const _POPUP_TERRAIN: Texture2D = preload("res://assets/art/arcade/popup_terrain.png")
-const _POPUP_TERRAIN_LONG: Texture2D = preload("res://assets/art/arcade/popup_terrain_long.png")
 const _VFX_FOREST: Texture2D = preload("res://assets/art/arcade/vfx_grow_forest.png")
 const _CITY_VILLAGE: Texture2D = preload("res://assets/art/city_village.png")
 const _CITY_VILLAGE_MASK: Texture2D = preload("res://assets/art/city_village_mask.png")
@@ -1236,9 +1232,10 @@ func _after_focus() -> void:
 	_refresh_board()
 
 
-## Flash and the arcade damage popup at linger start. The strip replaces the
-## old "-N" label. Both parent under HitFx so a board refresh during the linger
-## does not wipe them, including the tile flash when the unit was already removed.
+## Flash and the arcade damage popup at linger start. The blank strip draws
+## "-" plus this hit's hp_lost. Both parent under HitFx so a board refresh
+## during the linger does not wipe them, including the tile flash when the
+## unit was already removed.
 func _play_focus_fx(notice: Dictionary) -> void:
 	_clear_focus_fx()
 	if _hit_fx == null or _map == null or _config == null:
@@ -1260,7 +1257,7 @@ func _play_focus_fx(notice: Dictionary) -> void:
 	var kind := str(notice.get("kind", "unit"))
 	if kind != "city":
 		kind = "unit"
-	var popup := _spawn_popup(_POPUP_DAMAGE, cell, kind, "damage", number_sec)
+	var popup := _spawn_popup(cell, kind, "damage", PopupText.damage_text(lost), "damage", number_sec)
 	if popup != null:
 		_focus_fx.append(popup)
 
@@ -1283,15 +1280,14 @@ func _play_art_events() -> void:
 		var cell: Vector2i = row["cell"]
 		if cat == "terrain":
 			if _art_seen(cell):
-				var strip := _POPUP_TERRAIN
-				if str(row.get("spell", "")) == "grow_forest" and str(row.get("from", "")) == "plains":
-					strip = _POPUP_TERRAIN_LONG
-				_spawn_popup_in(strip, cell, "tile", "terrain", occupied, blockers, seconds)
+				var land := PopupText.terrain_text(str(row.get("land", "")))
+				_spawn_popup_in(cell, "tile", "terrain", land, "terrain", occupied, blockers, seconds)
 			_play_forest_vfx(row, seconds)
 		elif cat == "town" and _art_seen(cell):
-			_spawn_popup_in(_POPUP_BUILDING, cell, "city", "town", occupied, blockers, seconds)
+			_spawn_popup_in(cell, "city", "town", "TOWN!", "building", occupied, blockers, seconds)
 		elif cat == "building" and _art_seen(cell):
-			_spawn_popup_in(_POPUP_BUILDING, cell, "tile", "building", occupied, blockers, seconds)
+			var built := PopupText.building_text(str(row.get("building", "")))
+			_spawn_popup_in(cell, "tile", "building", built, "building", occupied, blockers, seconds)
 
 
 func _play_forest_vfx(event: Dictionary, seconds: float) -> void:
@@ -1309,13 +1305,13 @@ func _play_forest_vfx(event: Dictionary, seconds: float) -> void:
 		burst.play(_VFX_FOREST, FrameStrip.VFX_FRAMES, seconds)
 
 
-func _spawn_popup(strip: Texture2D, cell: Vector2i, kind: String, cat: String, seconds: float) -> FrameStrip:
+func _spawn_popup(cell: Vector2i, kind: String, cat: String, text: String, label_kind: String, seconds: float) -> FrameStrip:
 	var space := _popup_space()
-	return _spawn_popup_in(strip, cell, kind, cat, space["rects"], int(space["blockers"]), seconds)
+	return _spawn_popup_in(cell, kind, cat, text, label_kind, space["rects"], int(space["blockers"]), seconds)
 
 
-func _spawn_popup_in(strip: Texture2D, cell: Vector2i, kind: String, cat: String, occupied: Array, blockers: int, seconds: float) -> FrameStrip:
-	var size := FrameStrip.strip_frame_size(strip, FrameStrip.POPUP_FRAMES)
+func _spawn_popup_in(cell: Vector2i, kind: String, cat: String, text: String, label_kind: String, occupied: Array, blockers: int, seconds: float) -> FrameStrip:
+	var size := PopupText.frame_size(text, label_kind)
 	var ground := _map.map_to_local(cell)
 	var pos := FrameStrip.place(size, ground, kind, occupied, blockers, 0.0)
 	occupied.append(Rect2(pos, size))
@@ -1323,7 +1319,7 @@ func _spawn_popup_in(strip: Texture2D, cell: Vector2i, kind: String, cat: String
 	popup.cat = cat
 	popup.position = pos
 	_hit_fx.add_child(popup)
-	popup.play(strip, FrameStrip.POPUP_FRAMES, seconds)
+	popup.play_label(text, label_kind, seconds)
 	return popup
 
 

@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://dselaf4mldky5"
+path="res://.godot/imported/popup_font_terrain.fnt-8ce0a2af27f9c781b9b4ec8c981a92d7.fontdata"
+
+[deps]
+
+source_file="res://assets/art/arcade/popup_font_terrain.fnt"
+dest_files=["res://.godot/imported/popup_font_terrain.fnt-8ce0a2af27f9c781b9b4ec8c981a92d7.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=1

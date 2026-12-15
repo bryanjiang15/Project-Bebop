@@ -19,10 +19,18 @@ const BLOCKER_INSET := 6.0
 
 ## damage, terrain, town, building, or vfx. The view test reads this.
 var cat: String = ""
+## Uppercase label drawn by the Glyphs child. Empty on a burst.
+var label: String = ""
+var label_kind: String = ""
+var label_scale: int = 2
+var label_plate: bool = false
+var frame_index: int = 0
 
 var _duration: float = 0.01
 var _left: float = 0.0
 var _frames: int = 1
+var _has_size: bool = false
+var _size: Vector2 = Vector2.ZERO
 
 
 func play(strip: Texture2D, frames: int, seconds: float) -> void:
@@ -31,12 +39,43 @@ func play(strip: Texture2D, frames: int, seconds: float) -> void:
 	hframes = _frames
 	vframes = 1
 	frame = 0
+	frame_index = 0
 	_duration = maxf(seconds, 0.01)
 	_left = _duration
 	set_process(true)
 
 
+## Blank strip when the label fits. A wider label leaves the texture empty and
+## the Glyphs child builds the plate, icon, caret, and text.
+func play_label(text: String, kind: String, seconds: float) -> void:
+	var row := PopupText.layout(text, kind)
+	label = text
+	label_kind = kind
+	label_scale = int(row["scale"])
+	label_plate = bool(row["plate"])
+	_size = row["size"]
+	_has_size = true
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if label_plate:
+		texture = null
+		_frames = POPUP_FRAMES
+		hframes = POPUP_FRAMES
+		vframes = 1
+		frame = 0
+		frame_index = 0
+		_duration = maxf(seconds, 0.01)
+		_left = _duration
+		set_process(true)
+	else:
+		play(row["strip"], POPUP_FRAMES, seconds)
+	var glyphs := get_node_or_null("Glyphs") as CanvasItem
+	if glyphs != null:
+		glyphs.queue_redraw()
+
+
 func frame_size() -> Vector2:
+	if _has_size:
+		return _size
 	return strip_frame_size(texture, hframes)
 
 
@@ -112,6 +151,12 @@ static func _hits(rect: Rect2, occupied: Array, blocker_count: int) -> bool:
 func _process(delta: float) -> void:
 	_left -= delta
 	var t := 1.0 - clampf(_left / _duration, 0.0, 1.0)
-	frame = mini(_frames - 1, int(t * float(_frames)))
+	frame_index = mini(_frames - 1, int(t * float(_frames)))
+	if texture != null:
+		frame = frame_index
+	if not label.is_empty():
+		var glyphs := get_node_or_null("Glyphs") as CanvasItem
+		if glyphs != null:
+			glyphs.queue_redraw()
 	if _left <= 0.0:
 		queue_free()

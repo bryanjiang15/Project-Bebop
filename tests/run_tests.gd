@@ -6026,7 +6026,8 @@ func _event_fx_survives_refresh() -> void:
 	var number := _live_fx(layer, true) as FrameStrip
 	_ok(flash != null and number != null and _fx_counts(layer) == Vector2i(1, 1), "linger spawns one flash and one damage popup")
 	_ok(number != null and number.cat == "damage" and number.hframes == 6, "damage popup is the 6-frame strip")
-	_ok(number != null and str(number.texture.resource_path).ends_with("popup_damage.png"), "damage popup uses the arcade strip")
+	_ok(number != null and number.label == "-17", "damage popup text is the hit's hp_lost")
+	_ok(number != null and number.label_plate, "a two-digit hit is wider than the -3 plate")
 	_ok(_hit_fx_labels(layer) == 0, "the red -N label is gone")
 	view.call("_refresh_board")
 	_ok(
@@ -6075,6 +6076,19 @@ func _event_fx_survives_refresh() -> void:
 	if number != null:
 		number.call("_process", 10.0)
 	_ok(flash != null and number != null and flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "the kill FX finish and free normally")
+	_ok(number != null and number.label == "-20", "a killed unit's popup text is that hit's hp_lost")
+	notice["hp_lost"] = 3
+	view.call("_play_focus_fx", notice)
+	number = _live_fx(layer, true) as FrameStrip
+	_ok(
+		number != null
+		and number.label == "-3"
+		and not number.label_plate
+		and str(number.texture.resource_path).ends_with("popup_damage_blank.png"),
+		"a one-digit hit uses the blank damage strip"
+	)
+	if number != null:
+		number.call("_process", 10.0)
 	_check_arcade_board(view, layer, setup)
 	view.queue_free()
 	GameLog.directory_override = ""
@@ -6117,6 +6131,7 @@ func _live_fx(layer: Node, want_number: bool) -> Node:
 
 func _test_art_cues() -> void:
 	print("[art cues]")
+	_test_popup_text()
 	var size := Vector2(40, 30)
 	var ground := Vector2(200, 300)
 	var unit_pos := FrameStrip.place(size, ground, "unit", [], 0, 0.0)
@@ -6240,6 +6255,8 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	setup.call("_resolve_city", city)
 	view.call("_refresh_board")
 	_ok(city.population >= 4 and _strip_count(layer, "town") == 1, "the town threshold plays one TOWN! popup")
+	var town := _first_strip(layer, "town")
+	_ok(town != null and town.label == "TOWN!" and str(town.texture.resource_path).ends_with("popup_building_blank.png"), "the town popup reads TOWN! on the building strip")
 	var plot := city.cell
 	for cell in setup.territory_cells(city):
 		if cell != city.cell:
@@ -6253,7 +6270,7 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	view.call("_refresh_board")
 	_ok(_strip_count(layer, "building") == 1, "a finished building plays one building popup")
 	var building_popup := _first_strip(layer, "building")
-	_ok(building_popup != null and str(building_popup.texture.resource_path).ends_with("popup_building.png"), "the building popup uses the building strip")
+	_ok(building_popup != null and building_popup.label == "GRANARY", "the building popup reads the building's name")
 
 	for child in layer.get_children():
 		if child is FrameStrip:
@@ -6275,12 +6292,70 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	_ok(_strip_count(layer, "terrain") == 1, "one terrain popup plays for the cast")
 	_ok(_strip_count(layer, "vfx") == changed_n and changed_n > 1, "grow forest plays one burst per changed tile")
 	var terrain := _first_strip(layer, "terrain")
-	_ok(terrain != null and str(terrain.texture.resource_path).ends_with("popup_terrain_long.png"), "plains to forest uses the long terrain strip")
+	_ok(terrain != null and terrain.label == "FOREST" and str(terrain.texture.resource_path).ends_with("popup_terrain_blank.png"), "grow forest reads FOREST on the short strip")
 	var vfx := _first_strip(layer, "vfx")
 	_ok(vfx != null and vfx.hframes == 8 and str(vfx.texture.resource_path).ends_with("vfx_grow_forest.png"), "the burst is the 8-frame grow-forest sheet")
 	for child in layer.get_children():
 		if child is FrameStrip and not child.is_queued_for_deletion():
 			child.call("_process", 10.0)
+	_ok(_cast_named_land(setup, target, "raise_hills") == "", "the board can cast raise hills")
+	view.call("_refresh_board")
+	terrain = _first_strip(layer, "terrain")
+	_ok(terrain != null and terrain.label == "HILLS" and str(terrain.texture.resource_path).ends_with("popup_terrain_blank.png"), "raise hills reads HILLS")
+	for child in layer.get_children():
+		if child is FrameStrip and not child.is_queued_for_deletion():
+			child.call("_process", 10.0)
+	_ok(_cast_named_land(setup, target, "ignite") == "", "the board can cast ignite")
+	view.call("_refresh_board")
+	terrain = _first_strip(layer, "terrain")
+	_ok(terrain != null and terrain.label == "VOLCANIC" and str(terrain.texture.resource_path).ends_with("popup_terrain_long_blank.png"), "ignite reads VOLCANIC on the long strip")
+	for child in layer.get_children():
+		if child is FrameStrip and not child.is_queued_for_deletion():
+			child.call("_process", 10.0)
+
+
+func _test_popup_text() -> void:
+	_ok(PopupText.measure("TOWN!", 2) == 98, "TOWN! is 98px at scale 2")
+	_ok(PopupText.measure("-3", 2) == 38, "-3 is 38px at scale 2")
+	_ok(PopupText.measure("FOREST", 2) == 118, "FOREST fills the short terrain box")
+	_ok(PopupText.measure("PLAINS>FOREST", 1) == 129, "PLAINS>FOREST fills the long box")
+	_ok(PopupText.measure("VOLCANIC", 1) == 79, "VOLCANIC is the scale-1 width")
+	_ok(PopupText.measure("MANA WELL", 1) == 83, "a space uses the slim advance")
+	var dash3: Dictionary = PopupText.layout("-3", "damage")
+	_ok(not bool(dash3["plate"]) and int(dash3["scale"]) == 2 and dash3["size"] == Vector2(90, 46), "-3 stays on the damage blank")
+	var dash10: Dictionary = PopupText.layout("-10", "damage")
+	_ok(bool(dash10["plate"]) and int(dash10["scale"]) == 2 and int(dash10["plate_w"]) == 94 and dash10["size"] == Vector2(110, 46), "-10 widens the damage plate")
+	_ok(PopupText.caret_pos(Vector2i(8, 0), 94, 32) == Vector2i(51, 31), "the caret sits on the center of the plate")
+	var forest: Dictionary = PopupText.layout("FOREST", "terrain")
+	_ok(not bool(forest["plate"]) and forest["size"] == Vector2(162, 46), "FOREST uses the short terrain strip")
+	var hills: Dictionary = PopupText.layout("HILLS", "terrain")
+	_ok(not bool(hills["plate"]) and int(hills["scale"]) == 2, "HILLS fits the short strip")
+	var volcanic: Dictionary = PopupText.layout("VOLCANIC", "terrain")
+	_ok(not bool(volcanic["plate"]) and int(volcanic["scale"]) == 1 and volcanic["size"] == Vector2(159, 34), "VOLCANIC uses the long terrain strip")
+	var town: Dictionary = PopupText.layout("TOWN!", "building")
+	_ok(not bool(town["plate"]) and town["size"] == Vector2(142, 46), "TOWN! stays on the building blank")
+	var granary: Dictionary = PopupText.layout("GRANARY", "building")
+	_ok(bool(granary["plate"]) and int(granary["scale"]) == 1 and granary["size"] == Vector2(99, 34), "GRANARY uses the scale-1 plate")
+	_ok(PopupText.building_text("mana_well") == "MANA WELL" and PopupText.building_text("lumber_mill") == "LUMBER MILL", "building popups use the button names")
+	_ok(PopupText.terrain_text("water") == "WATER" and PopupText.terrain_text("plains") == "PLAINS", "terrain popups use the land name")
+	_ok(PopupText.plate_origin("damage", 2, 0) == Vector2i(8, 0), "damage frame 0 rests at the README plate")
+	_ok(PopupText.text_baseline(Vector2i(8, 0), 2) == Vector2(40, 25), "damage frame 0 baseline is the README baseline")
+	_ok(PopupText.plate_origin("damage", 2, 2) == Vector2i(4, 4), "damage frame 2 shakes left and hops")
+	_ok(PopupText.text_baseline(Vector2i(4, 4), 2) == Vector2(36, 29), "the label follows that shake")
+	_ok(PopupText.plate_origin("building", 2, 5) == Vector2i(4, 8), "a building frame hops to plate y 8")
+	_ok(PopupText.text_baseline(Vector2i(4, 0), 1) == Vector2(22, 14), "scale 1 starts at the long-strip baseline")
+	_ok(PopupText.text_baseline(Vector2i(4, 8), 1) == Vector2(22, 22), "scale 1 frame 5 baseline follows the hop")
+	_ok(PopupText.font_for("damage", 0) == PopupText.FONT_WHITE, "damage frame 0 uses the white font")
+	_ok(PopupText.font_for("damage", 1) == PopupText.FONT_DAMAGE, "later damage frames use the lava font")
+	_ok(PopupText.font_for("building", 0) == PopupText.FONT_BUILDING and PopupText.font_for("terrain", 3) == PopupText.FONT_TERRAIN, "building and terrain keep their colour bands")
+
+
+func _cast_named_land(setup: GameSetup, target: Vector2i, spell_id: String) -> String:
+	var player := setup.players[setup.human_index]
+	player.mana = 80
+	player.casts_this_turn = 0
+	player.spell_cooldowns.erase(spell_id)
+	return setup.cast_spell(setup.human_index, spell_id, target, Hex.EAST)
 
 
 func _first_strip(layer: Node, cat: String) -> FrameStrip:
