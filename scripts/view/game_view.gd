@@ -1,7 +1,7 @@
 extends Node2D
 
 const _TERRAIN_SOURCE := 0
-const _HIGHLIGHT_SOURCE := 1
+const _HIGHLIGHT_SOURCE := JoinedAutotile.HIGHLIGHT_SOURCE
 const _CLICK_SLOP := 8.0
 const _REACHABLE := Color(0.45, 0.95, 0.55, 0.95)
 const _SELECTED := Color(1, 1, 1, 0.95)
@@ -24,13 +24,6 @@ const _HP_FULL := 48.0
 const _HP_LEFT := -24.0
 const _HP_TOP := -52.0
 const _HP_BOTTOM := -44.0
-const _LAND_COLUMN := {
-	"plains": 0,
-	"forest": 1,
-	"hills": 2,
-	"water": 3,
-	"volcanic": 4,
-}
 ## Pointy-top edges in Hex direction order. Corner 0 is the top vertex.
 const _EDGE: Array = [
 	[1, 2],
@@ -974,9 +967,33 @@ func _paint_map() -> void:
 			# tile's side even under a dark overlay. Revealed cells keep their land.
 			if setup.fog.sight(viewer, cell) == FogState.Sight.UNREVEALED:
 				continue
-			var land_id := setup.map.land_at(cell)
-			var atlas := Vector2i(int(_LAND_COLUMN[land_id]), 0)
-			_map.set_cell(cell, _TERRAIN_SOURCE, atlas)
+			_paint_joined_cell(cell)
+
+
+## Paint one revealed cell from its six neighbors, then the same for those
+## neighbors. Unrevealed and off-map count as different terrain.
+func _refresh_joined_around(cell: Vector2i) -> void:
+	_paint_joined_cell(cell)
+	for side in JoinedAutotile.SIDES:
+		_paint_joined_cell(_map.get_neighbor_cell(cell, side))
+
+
+func _paint_joined_cell(cell: Vector2i) -> void:
+	var land_id := _joined_terrain(cell)
+	if land_id.is_empty():
+		_map.erase_cell(cell)
+		return
+	var idx := JoinedAutotile.joined_index(_map, cell, _joined_terrain)
+	var alt := JoinedAutotile.alternate(cell)
+	_map.set_cell(cell, JoinedAutotile.source_id(land_id, alt), JoinedAutotile.atlas_coords(idx))
+
+
+func _joined_terrain(cell: Vector2i) -> String:
+	if setup == null or _config == null or not setup.map.in_bounds(cell):
+		return ""
+	if setup.fog.sight(_config.human_index, cell) == FogState.Sight.UNREVEALED:
+		return ""
+	return setup.map.land_at(cell)
 
 
 func _refresh_actors() -> void:

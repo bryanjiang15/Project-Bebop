@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b4ykd4tdlr3kt"
-path="res://.godot/imported/tile_hills.png-08f0e76181fd464e0fde259ed613b143.ctex"
+uid="uid://0x08jad7tgfi"
+path="res://.godot/imported/joined_volcanic_alt2.png-fee8f9695c7882ceebec94499ea4ea02.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/tile_hills.png"
-dest_files=["res://.godot/imported/tile_hills.png-08f0e76181fd464e0fde259ed613b143.ctex"]
+source_file="res://assets/art/arcade/joined_volcanic_alt2.png"
+dest_files=["res://.godot/imported/joined_volcanic_alt2.png-fee8f9695c7882ceebec94499ea4ea02.ctex"]
 
 [params]
 

@@ -117,7 +117,7 @@ These stay in code:
 - Reject and reason strings, and the order ids `skip` and `fortify`. `MatchResult.REASON_SCORE` is the string `Turn 50 score`.
 - Map-generator hash and noise constants, and the seed mix in `GameSetup`.
 - Hex geometry that matches the TileMapLayer, including the stacked-row ratio in `Hex`.
-- View-only numbers in `scripts/view/game_view.gd`, `scripts/view/frame_strip.gd`, and `scripts/view/popup_text.gd`: click slop, highlight and land tints, done-alpha 0.55, HP bar geometry, scene preloads, the hit-flash / damage-popup fractions of `camera.event_focus_linger_sec`, the popup lanes (60px above a unit ground point, 78 above a city, 52 above a bare tile, 108px max rise), and the popup font sizes (22 at scale 2, 11 at scale 1). `GameSetup.TOWN_POPULATION` (4) is the village-to-town sprite threshold.
+- View-only numbers in `scripts/view/game_view.gd`, `scripts/view/joined_autotile.gd`, `scripts/view/frame_strip.gd`, and `scripts/view/popup_text.gd`: click slop, highlight and land tints, done-alpha 0.55, HP bar geometry, scene preloads, the joined-tile bit order and coordinate hash, the hit-flash / damage-popup fractions of `camera.event_focus_linger_sec`, the popup lanes (60px above a unit ground point, 78 above a city, 52 above a bare tile, 108px max rise), and the popup font sizes (22 at scale 2, 11 at scale 1). `GameSetup.TOWN_POPULATION` (4) is the village-to-town sprite threshold.
 - Control layout, which stays in `.tscn` files.
 - The "at least 1 AP" gate on Found and Fortify. Each ability already has `abilities.<id>.ap_cost`. There is no second global minimum.
 - One hex past `city.border_max_radius` in the AI's "near my city" spell check. That is the rule, not its own key.

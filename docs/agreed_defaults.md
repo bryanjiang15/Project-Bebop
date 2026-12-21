@@ -138,6 +138,13 @@ Also: volcanic damage uses the brief's flat value, not the design doc's chance-b
     - D6. The tooltip header shows the clamped value. The reason lines keep the raw modifiers, so a sum past `±ai.attitude_clamp` still lists the full grievance and the header shows the clamp.
     - D7. The level stays in the same 28 px score label, after ` · `. `%Score1` and `%Score2` wrap on words (`autowrap` word-smart) with floors of 330 and 280, so a four-digit score stays on the first line and the level wraps under it. The font is not shrunk. Those floors keep the top-bar row's minimum width inside 2560 with the long mana line and the End Turn warning.
 
+30. Joined terrain (ticket 43). The README bit order, sheet layout, and coordinate hash are the contract. These fill-ins were not separately confirmed:
+    - D1. Unrevealed cells stay erased, so they count as different terrain. A revealed tile next to fog keeps an outlined edge. Revealing that neighbor joins the edge on the next board paint. Revealed-but-not-visible land still joins.
+    - D2. `_paint_map` still clears and repaints every revealed cell. That paint recomputes the joined index from the six neighbors, so a terrain change refreshes the cell and those neighbors. `_refresh_joined_around` paints one cell and its six neighbors for the same rule.
+    - D3. Highlight stays `tile_highlight.png` as TileSet source 15, after the 15 joined sheets. Sources 0–14 are plains, forest, hills, water, volcanic, each with alt 0, alt 1, then alt 2.
+    - D4. The alternate hash uses the TileMapLayer offset cell `(col, row)`, matching the README `cell.x` / `cell.y`.
+    - D5. `%Map` keeps `y_sort_enabled` true (and `y_sort_origin` 0) so the 8 px bottom side wall stays under the next row across all 15 atlas sources. Fog, highlights, borders, and actors stay above Map by `z_index`.
+
 Decided by Bryan: engine Godot (use 4.7 stable), art is isometric 2D (2D art that reads as 3D), Civ 6-style hex map. Bryan is on macOS and plays a downloadable macOS build each milestone.
 
 Greybox art v0.2 lives in `assets/art/` (source note in that folder's `README.md`). The TileSet face is 128×108 with texture origin `(0, -4)`. The art is already isometric, so the project does not apply a second squash.

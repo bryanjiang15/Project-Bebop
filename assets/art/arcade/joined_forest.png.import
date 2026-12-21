@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6lsnom7qnjyo"
-path="res://.godot/imported/tile_forest.png-83a6ed879bd4d50e883af6cb8f7c9dac.ctex"
+uid="uid://cvaw1lwvucghs"
+path="res://.godot/imported/joined_forest.png-c17f00a91b94c83e77e4698c9a4c988f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/tile_forest.png"
-dest_files=["res://.godot/imported/tile_forest.png-83a6ed879bd4d50e883af6cb8f7c9dac.ctex"]
+source_file="res://assets/art/arcade/joined_forest.png"
+dest_files=["res://.godot/imported/joined_forest.png-c17f00a91b94c83e77e4698c9a4c988f.ctex"]
 
 [params]
 

@@ -8,13 +8,7 @@ var _income_before_well := -1
 const _RivalFixture = preload("res://tests/rival_fixture.gd")
 const _SceneDriver = preload("res://tests/scene_driver.gd")
 
-const _LAND_COLUMN := {
-	"plains": 0,
-	"forest": 1,
-	"hills": 2,
-	"water": 3,
-	"volcanic": 4,
-}
+const _Joined = preload("res://scripts/view/joined_autotile.gd")
 
 
 func _init() -> void:
@@ -2849,8 +2843,12 @@ func _rival_land_cast(game: Node) -> bool:
 		quit(1)
 		return false
 	var map := game.get_node("%Map") as TileMapLayer
-	if map.get_cell_atlas_coords(target) != Vector2i(_LAND_COLUMN["hills"], 0) or map.get_cell_atlas_coords(worked) != Vector2i(_LAND_COLUMN["hills"], 0):
+	if not _joined_cell_matches(game, setup, target) or not _joined_cell_matches(game, setup, worked):
 		print("FAIL atlas did not follow the land")
+		quit(1)
+		return false
+	if not _joined_neighbors_match(game, setup, target):
+		print("FAIL joined neighbors did not refresh after the cast")
 		quit(1)
 		return false
 	var human_after: Dictionary = setup.city_yields(human_city)
@@ -3873,8 +3871,8 @@ func _assert_unrevealed_atlas(game: Node, setup: GameSetup) -> bool:
 				print("FAIL unrevealed atlas depends on land ", land, " cell ", cell, " source ", source, " atlas ", atlas)
 				quit(1)
 				return false
-			if source == 0 and atlas == Vector2i(int(_LAND_COLUMN[land]), 0):
-				print("FAIL unrevealed ", land, " still uses its land atlas at ", cell)
+			if source >= 0:
+				print("FAIL unrevealed ", land, " still uses a land atlas at ", cell, " source ", source, " atlas ", atlas)
 				quit(1)
 				return false
 	if lands.size() < 2:
@@ -3882,13 +3880,39 @@ func _assert_unrevealed_atlas(game: Node, setup: GameSetup) -> bool:
 		quit(1)
 		return false
 	var visible: Vector2i = setup.human_settler_cell()
-	var visible_land := setup.map.land_at(visible)
-	var expected := Vector2i(int(_LAND_COLUMN[visible_land]), 0)
-	if map.get_cell_source_id(visible) != 0 or map.get_cell_atlas_coords(visible) != expected:
-		print("FAIL visible tile atlas ", map.get_cell_atlas_coords(visible), " land ", visible_land)
+	if not _joined_cell_matches(game, setup, visible):
+		print("FAIL visible tile atlas ", map.get_cell_source_id(visible), " ", map.get_cell_atlas_coords(visible), " land ", setup.map.land_at(visible))
 		quit(1)
 		return false
 	print("PASS unrevealed atlas ignores land type")
+	return true
+
+
+func _smoke_terrain(setup: GameSetup, cell: Vector2i) -> String:
+	if not setup.map.in_bounds(cell):
+		return ""
+	if setup.fog.sight(setup.human_index, cell) == FogState.Sight.UNREVEALED:
+		return ""
+	return setup.map.land_at(cell)
+
+
+func _joined_cell_matches(game: Node, setup: GameSetup, cell: Vector2i) -> bool:
+	var map := game.get_node("%Map") as TileMapLayer
+	var land := _smoke_terrain(setup, cell)
+	if land.is_empty():
+		return map.get_cell_source_id(cell) < 0
+	var idx := _Joined.joined_index(map, cell, func(here: Vector2i) -> String: return _smoke_terrain(setup, here))
+	var alt := _Joined.alternate(cell)
+	return map.get_cell_source_id(cell) == _Joined.source_id(land, alt) and map.get_cell_atlas_coords(cell) == _Joined.atlas_coords(idx)
+
+
+func _joined_neighbors_match(game: Node, setup: GameSetup, cell: Vector2i) -> bool:
+	if not _joined_cell_matches(game, setup, cell):
+		return false
+	var map := game.get_node("%Map") as TileMapLayer
+	for side in _Joined.SIDES:
+		if not _joined_cell_matches(game, setup, map.get_neighbor_cell(cell, side)):
+			return false
 	return true
 
 

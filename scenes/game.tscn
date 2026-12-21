@@ -45,6 +45,7 @@ unique_name_in_owner = true
 
 [node name="Map" type="TileMapLayer" parent="."]
 unique_name_in_owner = true
+y_sort_enabled = true
 tile_set = ExtResource("2_tiles")
 
 [node name="Fog" type="Node2D" parent="."]

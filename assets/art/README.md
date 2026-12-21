@@ -6,9 +6,8 @@ The in-game pixels are the arcade set (signed off Dec 13, 2026, hills v3). Hex g
 
 | File | Size (px) | What |
 |---|---|---|
-| `tile_plains.png`, `tile_forest.png`, `tile_hills.png`, `tile_water.png`, `tile_volcanic.png` | 128×116 | One tile per land type. The game draws the sheet, not these slices. |
+| `arcade/joined_<terrain>.png`, `_alt1.png`, `_alt2.png` | 1024×928 | Joined terrain sheets. Terrains: plains, forest, hills, water, volcanic. 8×8 cells of 128×116. Variant `n` is column `n % 8`, row `n // 8`. |
 | `tile_highlight.png` | 128×116 | Selection ring |
-| `tile_sheet.png` | 768×116 | Atlas, 6 columns, no margin. Order: plains, forest, hills, water, volcanic, highlight. The TileSet uses columns 0–4 plus `tile_highlight.png` as the second source. |
 | `unit_settler.png`, `unit_scout.png`, `unit_warrior.png`, `unit_archer.png` | 64×72 | Chibi units, with a matching `*_mask.png` |
 | `unit_sheet.png` / `unit_sheet_mask.png` | 256×72 | The four units in one strip |
 | `city_village.png`, `city_town.png` | 128×128 | Village below population 4, town at 4 or more. Roofs use the mask. |
@@ -26,7 +25,7 @@ Frame width of a popup or the burst is the sheet width divided by the frame coun
 
 ## Godot
 
-TileSet: hexagon, stacked, horizontal offset, `tile_size (128, 108)`, atlas region `(128, 116)`, `texture_origin (0, -4)`.
+TileSet: hexagon, stacked, horizontal offset, `tile_size (128, 108)`, atlas region `(128, 116)`, `texture_origin (0, -4)`. One source per joined sheet (sources 0–14), highlight source 15. Bit order clockwise from E: 0 E, 1 SE, 2 SW, 3 W, 4 NW, 5 NE. Bit = 1 when that neighbor is the same terrain. Off-map and unrevealed count as different. Alternate `posmod(cell.x * 7 + cell.y * 13 + (cell.x * cell.y) % 5, 3)`.
 
 | Sprite | Canvas | Ground point | `centered` offset |
 |---|---|---|---|
@@ -40,3 +39,4 @@ Spell bursts draw under `%HitFx` above units and below popups. Popups use the sa
 ## Changelog
 
 - **Dec 13, 2026:** greybox pixels replaced by the arcade set. Geometry, TileSet, anchors, and the tint shader are unchanged.
+- **Dec 21, 2026:** outlined terrain row replaced by the 15 joined sheets.
