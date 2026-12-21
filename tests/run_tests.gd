@@ -812,6 +812,15 @@ func _test_joined_tiles() -> void:
 	_ok(bits_ok, "bit order is clockwise from E")
 	layer.queue_free()
 
+	# Fifteen atlas sources draw out of row order unless Map Y-sorts, so the
+	# 8 px bottom side wall would paint on top of the row below.
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	var map := view.get_node_or_null("%Map") as TileMapLayer
+	_ok(map != null and map.y_sort_enabled, "Map TileMapLayer y_sort_enabled covers the 8 px side wall")
+	_ok(map != null and map.y_sort_origin == 0, "Map y_sort_origin stays 0 so row r+1 sorts below row r")
+	view.free()
+
 
 func _test_map_and_fog() -> void:
 	print("[map and fog]")

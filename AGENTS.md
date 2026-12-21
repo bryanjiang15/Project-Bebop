@@ -47,7 +47,7 @@ Tile size and texture origin live only on `assets/art/bebop_tileset.tres`. The a
 - Hover uses `tile_highlight.png` as source 15, on the Highlight layer.
 - `texture_origin` is `(0, -4)` on every tile. Checked with the GL Compatibility renderer: the 108 px face is centered on the cell and the 8 px side hangs below. The sign was not flipped.
 
-Hover calls `TileMapLayer.local_to_map` on that TileSet. `Hex.pixel_to_hex` / `pixel_to_offset` match `local_to_map` for the same `tile_size`. The unit tests load the art TileSet and compare the two.
+Hover calls `TileMapLayer.local_to_map` on that TileSet. `Hex.pixel_to_hex` / `pixel_to_offset` match `local_to_map` for the same `tile_size`. The unit tests load the art TileSet and compare the two. `%Map` keeps `y_sort_enabled` so the 8 px bottom side wall stays under the next row across the 15 joined atlas sources.
 
 ## Map, starts, and fog
 

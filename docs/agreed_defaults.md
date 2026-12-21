@@ -143,6 +143,7 @@ Also: volcanic damage uses the brief's flat value, not the design doc's chance-b
     - D2. `_paint_map` still clears and repaints every revealed cell. That paint recomputes the joined index from the six neighbors, so a terrain change refreshes the cell and those neighbors. `_refresh_joined_around` paints one cell and its six neighbors for the same rule.
     - D3. Highlight stays `tile_highlight.png` as TileSet source 15, after the 15 joined sheets. Sources 0–14 are plains, forest, hills, water, volcanic, each with alt 0, alt 1, then alt 2.
     - D4. The alternate hash uses the TileMapLayer offset cell `(col, row)`, matching the README `cell.x` / `cell.y`.
+    - D5. `%Map` keeps `y_sort_enabled` true (and `y_sort_origin` 0) so the 8 px bottom side wall stays under the next row across all 15 atlas sources. Fog, highlights, borders, and actors stay above Map by `z_index`.
 
 Decided by Bryan: engine Godot (use 4.7 stable), art is isometric 2D (2D art that reads as 3D), Civ 6-style hex map. Bryan is on macOS and plays a downloadable macOS build each milestone.
 
