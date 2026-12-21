@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_hex_line()
 	_test_axial_offset()
 	_test_pixels()
+	_test_joined_tiles()
 	_test_map_and_fog()
 	_test_starts_avoid_volcanic()
 	_test_pathfinding()
@@ -48,6 +49,8 @@ func _init() -> void:
 	_test_difficulty()
 	_test_art_cues()
 	_test_event_camera()
+	_deferred_left += 1
+	call_deferred("_joined_refresh_after_terrain")
 	if _deferred_left == 0:
 		_finish_tests()
 
@@ -672,19 +675,19 @@ func _test_pixels() -> void:
 	_ok(tileset.tile_offset_axis == TileSet.TILE_OFFSET_AXIS_HORIZONTAL, "pointy-top axis")
 	_ok(tileset.tile_size == Vector2i(128, 108), "face size is 128x108")
 	var terrain := tileset.get_source(0) as TileSetAtlasSource
-	var highlight := tileset.get_source(1) as TileSetAtlasSource
+	var highlight := tileset.get_source(JoinedAutotile.HIGHLIGHT_SOURCE) as TileSetAtlasSource
 	_ok(terrain != null and highlight != null, "terrain and highlight sources")
 	if terrain == null or highlight == null:
 		return
-	_ok(terrain.texture.resource_path == "res://assets/art/tile_sheet.png", "terrain atlas is tile_sheet.png")
-	_ok(terrain.texture.get_size() == Vector2(768, 116), "sheet is 768x116")
+	_ok(terrain.texture.resource_path == "res://assets/art/arcade/joined_plains.png", "terrain atlas is joined_plains.png")
+	_ok(terrain.texture.get_size() == Vector2(1024, 928), "joined sheet is 1024x928")
 	_ok(terrain.texture_region_size == Vector2i(128, 116), "region is 128x116")
 	_ok(terrain.margins == Vector2i.ZERO and terrain.separation == Vector2i.ZERO, "no margin or separation")
 	var origin := Vector2i(0, -4)
-	for i in 5:
-		var data := terrain.get_tile_data(Vector2i(i, 0), 0)
+	for n in 64:
+		var data := terrain.get_tile_data(JoinedAutotile.atlas_coords(n), 0)
 		if data == null or data.texture_origin != origin:
-			_ok(false, "terrain tile %d origin" % i)
+			_ok(false, "terrain tile %d origin" % n)
 			return
 	_ok(true, "terrain texture_origin is (0, -4)")
 	_ok(highlight.texture.resource_path == "res://assets/art/tile_highlight.png", "highlight is tile_highlight.png")
@@ -731,6 +734,83 @@ func _test_pixels() -> void:
 			break
 	layer.free()
 	_ok(grid_ok, "pixel_to_hex matches local_to_map on the art TileSet")
+
+
+func _test_joined_tiles() -> void:
+	print("[joined tiles]")
+	var tileset: TileSet = load("res://assets/art/bebop_tileset.tres")
+	_ok(tileset != null, "joined tileset loads")
+	if tileset == null:
+		return
+	var sheets: PackedStringArray = []
+	for land in JoinedAutotile.LANDS:
+		sheets.append("joined_%s.png" % land)
+		sheets.append("joined_%s_alt1.png" % land)
+		sheets.append("joined_%s_alt2.png" % land)
+	_ok(tileset.get_source_count() == 16, "fifteen joined sources plus highlight")
+	var sheets_ok := true
+	for i in 15:
+		var source := tileset.get_source(i) as TileSetAtlasSource
+		var path := "res://assets/art/arcade/%s" % sheets[i]
+		if source == null or source.texture == null or source.texture.resource_path != path:
+			print("    source ", i, " path ", path)
+			sheets_ok = false
+			break
+		if source.texture.get_size() != Vector2(1024, 928) or source.texture_region_size != Vector2i(128, 116):
+			sheets_ok = false
+			break
+		if source.margins != Vector2i.ZERO or source.separation != Vector2i.ZERO:
+			sheets_ok = false
+			break
+		if source.get_tile_data(Vector2i(7, 7), 0) == null:
+			sheets_ok = false
+			break
+	_ok(sheets_ok, "each joined sheet is an 8x8 source of 128x116")
+	_ok(JoinedAutotile.alternate(Vector2i(0, 0)) == 0, "hash alternate at (0, 0) is 0")
+	_ok(JoinedAutotile.alternate(Vector2i(1, 0)) == 1, "hash alternate at (1, 0) is 1")
+	_ok(JoinedAutotile.alternate(Vector2i(0, 1)) == 1, "hash alternate at (0, 1) is 1")
+	_ok(JoinedAutotile.alternate(Vector2i(2, 3)) == 0, "hash alternate at (2, 3) is 0")
+	_ok(JoinedAutotile.alternate(Vector2i(4, 5)) == JoinedAutotile.alternate(Vector2i(4, 5)), "hash alternate is deterministic")
+	_ok(JoinedAutotile.atlas_coords(0) == Vector2i(0, 0) and JoinedAutotile.atlas_coords(63) == Vector2i(7, 7), "variant index maps to atlas coords")
+
+	var layer := TileMapLayer.new()
+	layer.tile_set = tileset
+	root.add_child(layer)
+	var lands := {}
+	var terrain_of := func(cell: Vector2i) -> String:
+		return str(lands.get(cell, ""))
+
+	var isolated := Vector2i(5, 4)
+	lands[isolated] = "plains"
+	_ok(JoinedAutotile.joined_index(layer, isolated, terrain_of) == 0, "isolated cell is variant 0")
+
+	lands.clear()
+	var surrounded := Vector2i(6, 5)
+	lands[surrounded] = "forest"
+	for side in JoinedAutotile.SIDES:
+		lands[layer.get_neighbor_cell(surrounded, side)] = "forest"
+	_ok(JoinedAutotile.joined_index(layer, surrounded, terrain_of) == 63, "surrounded cell is variant 63")
+
+	lands.clear()
+	var corner := Vector2i(0, 0)
+	lands[corner] = "water"
+	lands[layer.get_neighbor_cell(corner, TileSet.CELL_NEIGHBOR_RIGHT_SIDE)] = "water"
+	lands[layer.get_neighbor_cell(corner, TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE)] = "water"
+	_ok(JoinedAutotile.joined_index(layer, corner, terrain_of) == 3, "off-map neighbors count as different")
+
+	var bits_ok := true
+	for bit in 6:
+		lands.clear()
+		var cell := Vector2i(8, 6)
+		lands[cell] = "hills"
+		lands[layer.get_neighbor_cell(cell, JoinedAutotile.SIDES[bit])] = "hills"
+		var got := JoinedAutotile.joined_index(layer, cell, terrain_of)
+		if got != (1 << bit):
+			print("    bit ", bit, " got ", got)
+			bits_ok = false
+			break
+	_ok(bits_ok, "bit order is clockwise from E")
+	layer.queue_free()
 
 
 func _test_map_and_fog() -> void:
@@ -6090,6 +6170,84 @@ func _event_fx_survives_refresh() -> void:
 	if number != null:
 		number.call("_process", 10.0)
 	_check_arcade_board(view, layer, setup)
+	view.queue_free()
+	GameLog.directory_override = ""
+	_deferred_left -= 1
+	if _deferred_left == 0:
+		_finish_tests()
+
+
+## Terrain change refreshes the painted cell and its six neighbors.
+func _joined_refresh_after_terrain() -> void:
+	GameLog.directory_override = "/tmp/bebop-joined-logs"
+	DirAccess.make_dir_recursive_absolute("/tmp/bebop-joined-logs")
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	root.add_child(view)
+	await process_frame
+	var setup := view.get("setup") as GameSetup
+	var map := view.get_node_or_null("%Map") as TileMapLayer
+	_ok(setup != null and map != null and not setup.players[setup.human_index].units.is_empty(), "joined refresh loads the game view")
+	if setup == null or map == null or setup.players[setup.human_index].units.is_empty():
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	var cell := Vector2i(-1, -1)
+	for row in setup.map.height:
+		for col in setup.map.width:
+			var candidate := Vector2i(col, row)
+			var open := true
+			for side in JoinedAutotile.SIDES:
+				if not setup.map.in_bounds(map.get_neighbor_cell(candidate, side)):
+					open = false
+					break
+			if open:
+				cell = candidate
+				break
+		if cell.x >= 0:
+			break
+	_ok(cell.x >= 0, "the map has an interior cell for the joined refresh")
+	if cell.x < 0:
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	setup.fog._sight[setup.fog._index(setup.human_index, cell)] = FogState.Sight.REVEALED
+	setup.map.set_land(cell, "plains")
+	for side in JoinedAutotile.SIDES:
+		var neighbor: Vector2i = map.get_neighbor_cell(cell, side)
+		setup.fog._sight[setup.fog._index(setup.human_index, neighbor)] = FogState.Sight.REVEALED
+		setup.map.set_land(neighbor, "plains")
+	view.call("_refresh_board")
+	var terrain_of := func(here: Vector2i) -> String:
+		if not setup.map.in_bounds(here):
+			return ""
+		if setup.fog.sight(setup.human_index, here) == FogState.Sight.UNREVEALED:
+			return ""
+		return setup.map.land_at(here)
+	_ok(JoinedAutotile.joined_index(map, cell, terrain_of) == 63, "the painted disk starts surrounded by plains")
+	setup.map.set_land(cell, "forest")
+	view.call("_refresh_joined_around", cell)
+	_ok(JoinedAutotile.joined_index(map, cell, terrain_of) == 0, "changing the center to forest isolates it")
+	_ok(map.get_cell_source_id(cell) == JoinedAutotile.source_id("forest", JoinedAutotile.alternate(cell)), "the changed cell uses the forest sheet")
+	_ok(map.get_cell_atlas_coords(cell) == JoinedAutotile.atlas_coords(0), "the changed cell paints variant 0")
+	var neighbors_ok := true
+	for side in JoinedAutotile.SIDES:
+		var neighbor: Vector2i = map.get_neighbor_cell(cell, side)
+		var idx := JoinedAutotile.joined_index(map, neighbor, terrain_of)
+		var land := setup.map.land_at(neighbor)
+		if map.get_cell_source_id(neighbor) != JoinedAutotile.source_id(land, JoinedAutotile.alternate(neighbor)) or map.get_cell_atlas_coords(neighbor) != JoinedAutotile.atlas_coords(idx):
+			neighbors_ok = false
+			break
+		if idx == 63:
+			neighbors_ok = false
+			break
+	_ok(neighbors_ok, "each neighbor refreshes off the old surrounded plains variant")
 	view.queue_free()
 	GameLog.directory_override = ""
 	_deferred_left -= 1

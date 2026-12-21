@@ -12,9 +12,9 @@ scenes/ui/        menu_button.tscn (instanced buttons), queue_row.tscn, spell_bu
 scenes/actors/    unit.tscn (instanced once per visible unit), hp_bar.tscn
 scenes/view/      move_highlight.tscn, city_marker.tscn, border_segment.tscn, building_marker.tscn, construction_marker.tscn, hit_flash.tscn, info_popup.tscn, forest_vfx.tscn
 scripts/core/     RefCounted rules: hex.gd, game_config.gd, map_state.gd, map_generator.gd, player_state.gd, fog_state.gd, game_setup.gd, pathfinder.gd, map_city.gd, city_rules.gd, combat.gd, spells.gd, score.gd, match_result.gd, game_log.gd, rival_ai.gd
-scripts/view/     rendering and input, including fog_overlay.gd, event_camera.gd, and popup_text.gd
+scripts/view/     rendering and input, including fog_overlay.gd, event_camera.gd, popup_text.gd, and joined_autotile.gd
 config/game_config.json
-assets/art/       arcade pixel set, bebop_tileset.tres, team_tint.gdshader, arcade/ popups and grow-forest VFX
+assets/art/       arcade pixel set, bebop_tileset.tres, team_tint.gdshader, arcade/ joined terrain sheets, popups, and grow-forest VFX
 tests/            run_tests.gd, expect_missing_key.gd, smoke_game.gd, smoke_log.gd, soak_games.gd, soak_ai.gd, personality_compare.gd, goal_compare.gd, difficulty_compare.gd, ai_end_turn.gd, scene_driver.gd, soak_policy.gd, soak_invariants.gd, capture_ticket20.gd, capture_ticket23.gd, capture_ticket34.gd
 docs/
 ```
@@ -42,8 +42,9 @@ Tile size and texture origin live only on `assets/art/bebop_tileset.tres`. The a
 
 - Shape hexagon, layout stacked, offset axis horizontal (pointy-top).
 - `tile_size` is the face, `(128, 108)`.
-- Terrain atlas `tile_sheet.png` (768×116). Region `(128, 116)`, margins 0, separation 0. Columns: plains, forest, hills, water, volcanic.
-- Hover uses a second source, `tile_highlight.png`, on the Highlight layer.
+- Terrain uses 15 joined sheets in `assets/art/arcade/`: `joined_<terrain>.png`, `_alt1`, and `_alt2` for plains, forest, hills, water, and volcanic. Each sheet is one `TileSetAtlasSource`, 8×8 cells of 128×116, no margin or separation. Sources 0–14 are those sheets in that land order, three alternates each. Highlight is source 15.
+- Joined variant index is a 6-bit mask, clockwise from E: 0 E, 1 SE, 2 SW, 3 W, 4 NW, 5 NE. A bit is 1 when that neighbor has the same terrain. Off-map and unrevealed count as different. Variant `n` sits at atlas `(n % 8, n / 8)`. Alternate is `posmod(cell.x * 7 + cell.y * 13 + (cell.x * cell.y) % 5, 3)`. `scripts/view/joined_autotile.gd` computes this. Godot terrain peering bits are not used. `_paint_map` repaints every revealed cell from those neighbors, so a terrain change refreshes that cell and its six neighbors.
+- Hover uses `tile_highlight.png` as source 15, on the Highlight layer.
 - `texture_origin` is `(0, -4)` on every tile. Checked with the GL Compatibility renderer: the 108 px face is centered on the cell and the 8 px side hangs below. The sign was not flipped.
 
 Hover calls `TileMapLayer.local_to_map` on that TileSet. `Hex.pixel_to_hex` / `pixel_to_offset` match `local_to_map` for the same `tile_size`. The unit tests load the art TileSet and compare the two.
