@@ -145,6 +145,22 @@ Also: volcanic damage uses the brief's flat value, not the design doc's chance-b
     - D4. The alternate hash uses the TileMapLayer offset cell `(col, row)`, matching the README `cell.x` / `cell.y`.
     - D5. `%Map` keeps `y_sort_enabled` true (and `y_sort_origin` 0) so the 8 px bottom side wall stays under the next row across all 15 atlas sources. Fog, highlights, borders, and actors stay above Map by `z_index`.
 
+31. Arcade UI kit (ticket 45). The kit README is the contract for slices, icons, fonts, and nine-slice margins. These fill-ins were not separately confirmed:
+    - D1. Kit art is drawn 1:1 in the 2560×1440 viewport. The mockups are 1920×1080, so the HUD reads about 75% of their relative size at 2560 and matches them on a 1920 window through the canvas stretch.
+    - D2. Empire food and production in the top bar are the sums of each city's `city_yields` (gross, the city panel numbers), shown as `+N`. Upkeep and growth cost are not subtracted.
+    - D3. Only the white `.fnt` of each atlas ships. Labels tint it with `font_color` instead of loading the 70 colour variants.
+    - D4. The 5x7 lowercase `x` is a times sign, so it draws the capital `X`. Glyphs the kit lacks (`·`, `–`, and others) fall back to the body font, then the Godot default font.
+    - D5. Readout strings are unchanged (`Mana: N (+M/turn)`, `Food N`, `Rival 2 (aggressive) N · Wary`), so tests and logs keep their text. The attitude level is not coloured separately.
+    - D6. The spell bar moved from under the top bar to the bottom-left row beside the unit panel and ability bar. Turn, Next Unit, and End Turn moved bottom right. The End Turn warning shows in a tooltip panel above them. The city panel is top right.
+    - D7. The kit has no ability icons. Abilities and orders use stat icons: Strike strength, Shield Bash and Fortify defense, Shoot and Volley ranged, Sprint AP, Skip turn, Found border.
+    - D8. The title background is the kit ink colour, not a map backdrop.
+    - D9. The minimap shows an owned tile in the owner colour on the territory edge and blended into the land inside. The camera frame is white and clipped to the minimap.
+    - D10. Tooltip carets and the blue bar fill are not used. The unit panel hides while no unit is selected. Queue rows have no progress bar. The difficulty description stays the config copy.
+    - D11. Victory and defeat use the same theme and title font.
+    - D12. The spell and ability state line is hidden; the reason is the button tooltip, and an armed button uses the selected frame.
+    - D13. The unit panel keeps the `HP x / y` text next to the HP bar.
+    - D14. The font atlases use the `keep` importer and `export_presets.cfg` includes `*.bmfont`, so `load_bitmap_font` works in an exported build. This also fixes the ticket 40 popup font, which did not load from an exported pack.
+
 Decided by Bryan: engine Godot (use 4.7 stable), art is isometric 2D (2D art that reads as 3D), Civ 6-style hex map. Bryan is on macOS and plays a downloadable macOS build each milestone.
 
 Greybox art v0.2 lives in `assets/art/` (source note in that folder's `README.md`). The TileSet face is 128×108 with texture origin `(0, -4)`. The art is already isometric, so the project does not apply a second squash.
