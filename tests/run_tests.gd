@@ -5428,6 +5428,51 @@ func _test_attitude() -> void:
 		_ok(_ai_fingerprint(on_game) == _ai_fingerprint(off_game), "the same seed plays the same actions with attitude on and off")
 		_ok(on_game.players[1].attitude_set and on_game.players[2].attitude_set and not on_game.players[0].attitude_set, "only rivals store an attitude")
 		_ok(not off_game.players[1].attitude_set and not off_game.players[2].attitude_set, "attitude off leaves the value unset")
+	_deferred_left += 1
+	call_deferred("_attitude_score_labels_use_real_view")
+
+
+## The core score_line and tooltip strings can be right while the top bar forgets
+## to wire them into the real scene labels.
+func _attitude_score_labels_use_real_view() -> void:
+	GameLog.directory_override = "/tmp/bebop-attitude-score-label-logs"
+	DirAccess.make_dir_recursive_absolute("/tmp/bebop-attitude-score-label-logs")
+	var packed := load("res://scenes/game.tscn") as PackedScene
+	var view := packed.instantiate() as Node
+	root.add_child(view)
+	await process_frame
+	var setup := view.get("setup") as GameSetup
+	var score_0 := view.get_node_or_null("%Score0") as Label
+	var score_1 := view.get_node_or_null("%Score1") as Label
+	var score_2 := view.get_node_or_null("%Score2") as Label
+	_ok(setup != null and score_0 != null and score_1 != null and score_2 != null, "the game view exposes score labels for attitude")
+	if setup == null or score_0 == null or score_1 == null or score_2 == null:
+		view.queue_free()
+		GameLog.directory_override = ""
+		_deferred_left -= 1
+		if _deferred_left == 0:
+			_finish_tests()
+		return
+	setup.record_attitude(1)
+	setup.record_attitude(2)
+	view.call("_refresh_scores")
+	_ok(score_0.text == "You %d" % setup.score(0) and score_0.tooltip_text.is_empty(), "the human score label has no attitude tooltip")
+	_ok(score_1.text == "Rival 2 (aggressive) %d" % setup.score(1) and score_1.tooltip_text.is_empty(), "an unmet rival score label hides attitude in the real view")
+	setup.players[1].met = true
+	setup.players[2].met = true
+	view.call("_refresh_scores")
+	_ok(score_1.text == "Rival 2 (aggressive) %d · Wary" % setup.score(1), "the first met rival score label shows its attitude level")
+	_ok(score_1.tooltip_text.begins_with("Rival 2 (aggressive): Wary (-25)") and score_1.tooltip_text.contains("Temperament (aggressive) -25"), "the first met rival score label has the attitude tooltip")
+	_ok(score_2.text == "Rival 3 (settler) %d · Friendly" % setup.score(2), "the second met rival score label shows its own attitude level")
+	_ok(score_2.tooltip_text.begins_with("Rival 3 (settler): Friendly (+15)") and score_2.tooltip_text.contains("Temperament (settler) +15"), "the second met rival score label has its own attitude tooltip")
+	setup.players[1].eliminated = true
+	view.call("_refresh_scores")
+	_ok(not score_1.text.contains("Wary") and score_1.tooltip_text.is_empty(), "an eliminated rival score label clears the attitude readout")
+	view.queue_free()
+	GameLog.directory_override = ""
+	_deferred_left -= 1
+	if _deferred_left == 0:
+		_finish_tests()
 
 
 func _test_difficulty() -> void:
