@@ -1,9 +1,11 @@
 [gd_scene format=3]
 
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/mana_16.png" id="1_mana"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/cooldown_16.png" id="2_cooldown"]
+
 [node name="SpellButton" type="Button"]
-custom_minimum_size = Vector2(340, 176)
+custom_minimum_size = Vector2(112, 132)
 focus_mode = 0
-theme_override_font_sizes/font_size = 28
 text = ""
 
 [node name="Column" type="VBoxContainer" parent="."]
@@ -11,40 +13,71 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 10.0
+offset_left = 6.0
 offset_top = 6.0
-offset_right = -10.0
-offset_bottom = -6.0
+offset_right = -6.0
+offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/separation = 0
+theme_override_constants/separation = 2
+
+[node name="Icon" type="TextureRect" parent="Column"]
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+stretch_mode = 3
 
 [node name="NameLabel" type="Label" parent="Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 30
+size_flags_vertical = 3
 text = "Spell"
+horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 2
 
-[node name="CostLabel" type="Label" parent="Column"]
+[node name="Footer" type="HBoxContainer" parent="Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.75, 0.98, 1)
-theme_override_font_sizes/font_size = 26
-text = "0 mana"
-vertical_alignment = 1
+mouse_filter = 2
+theme_override_constants/separation = 2
 
-[node name="ShapeLabel" type="Label" parent="Column"]
+[node name="ManaIcon" type="TextureRect" parent="Column/Footer"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 26
-text = "Radius 1"
-vertical_alignment = 1
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("1_mana")
+stretch_mode = 3
+
+[node name="CostLabel" type="Label" parent="Column/Footer"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.501961, 0.878431, 0.972549, 1)
+text = "0"
+
+[node name="Spacer" type="Control" parent="Column/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="CooldownIcon" type="TextureRect" parent="Column/Footer"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("2_cooldown")
+stretch_mode = 3
+
+[node name="CooldownLabel" type="Label" parent="Column/Footer"]
+visible = false
+layout_mode = 2
+text = ""
+
+[node name="AreaIcon" type="TextureRect" parent="Column/Footer"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+stretch_mode = 3
 
 [node name="StateLabel" type="Label" parent="Column"]
+visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 24
 text = "Ready"
-vertical_alignment = 1
-autowrap_mode = 3

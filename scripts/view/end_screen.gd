@@ -4,6 +4,10 @@ extends Control
 ## duplicated once per player from `MatchResult.latest`.
 
 
+func _enter_tree() -> void:
+	UiKit.install()
+
+
 func _ready() -> void:
 	var result := MatchResult.latest
 	var log_path := %LogPath as Label

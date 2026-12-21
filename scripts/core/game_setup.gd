@@ -1979,6 +1979,25 @@ func mana_per_turn(player: int) -> int:
 	return total
 
 
+## Sum of each owned city's food yield, the number its city panel shows. Food
+## is not pooled; this is the top bar's empire total.
+func food_per_turn(player: int) -> int:
+	return _yield_total(player, "food")
+
+
+## Sum of each owned city's production yield. Production is not pooled.
+func production_per_turn(player: int) -> int:
+	return _yield_total(player, "production")
+
+
+func _yield_total(player: int, key: String) -> int:
+	var total := 0
+	for city in cities:
+		if city.player == player:
+			total += int(city_yields(city)[key])
+	return total
+
+
 func turns_until_border(city: MapCity) -> int:
 	if city == null or _border_choices(city).is_empty():
 		return -1

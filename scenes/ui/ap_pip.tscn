@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/ap_pip_off.png" id="1_off"]
+
+[node name="ApPip" type="TextureRect"]
+mouse_filter = 2
+texture = ExtResource("1_off")
+stretch_mode = 3

@@ -49,6 +49,9 @@ func _init() -> void:
 	_test_difficulty()
 	_test_art_cues()
 	_test_event_camera()
+	_test_ui_kit()
+	_test_empire_yields()
+	_test_minimap()
 	_deferred_left += 1
 	call_deferred("_joined_refresh_after_terrain")
 	if _deferred_left == 0:
@@ -6257,11 +6260,136 @@ func _joined_refresh_after_terrain() -> void:
 			neighbors_ok = false
 			break
 	_ok(neighbors_ok, "each neighbor refreshes off the old surrounded plains variant")
+	_check_hud(view, setup)
 	view.queue_free()
 	GameLog.directory_override = ""
 	_deferred_left -= 1
 	if _deferred_left == 0:
 		_finish_tests()
+
+
+func _test_ui_kit() -> void:
+	print("[ui kit]")
+	var theme := UiKit.install()
+	_ok(theme != null and theme.default_font == UiKit.font("body"), "install puts the body font on the shared theme")
+	_ok(theme != null and theme.get_font("font", "Button") == UiKit.font("button"), "buttons use the 7x9 font")
+	_ok(theme != null and theme.get_font_size("font_size", "HeaderLabel") == 20, "header labels use the font's native size")
+	_ok(UiKit.install() == theme, "a second install reuses the same theme")
+	for id in UiKit.FONTS.keys():
+		var font := UiKit.font(str(id))
+		var size := Vector2i(int(UiKit.FONTS[id][1]), 0)
+		var loaded := font.get_texture_count(0, size) > 0 and font.get_texture_image(0, size, 0) != null
+		_ok(loaded, "%s font has its atlas texture" % id)
+		_ok(font.has_char(0x41) and font.has_char(0x61), "%s font has A and lowercase a" % id)
+		_ok(font.fallbacks.size() > 0, "%s font falls back for missing glyphs" % id)
+	var body := UiKit.font("body")
+	var body_size := Vector2i(16, 0)
+	_ok(body.get_glyph_uv_rect(0, body_size, 0x78) == body.get_glyph_uv_rect(0, body_size, 0x58), "body lowercase x draws the capital X")
+	var icons_ok := true
+	for spell_id in GameConfig.SPELL_IDS:
+		var name := "spell_%s" % spell_id
+		if UiKit.icon(name, 48) == null or UiKit.icon(name, 48, true) == null or UiKit.icon(name, 40) == null:
+			icons_ok = false
+	_ok(icons_ok, "every spell has 48 px, 48 px disabled, and 40 px icons")
+	_ok(UiKit.icon("area_radius", 16) != null and UiKit.icon("area_line", 16) != null, "both area glyphs load")
+
+
+func _test_empire_yields() -> void:
+	print("[empire yields]")
+	var game := _blank_setup()
+	for player in game.players:
+		_ok(game.food_per_turn(player.index) == 0 and game.production_per_turn(player.index) == 0, "player %d has no yield without cities" % player.index)
+	var first := game.found_city(game.spawn_unit(0, "settler", Vector2i(4, 4)))
+	var second := game.found_city(game.spawn_unit(0, "settler", Vector2i(20, 12)))
+	var rival := game.found_city(game.spawn_unit(1, "settler", Vector2i(12, 14)))
+	_ok(first != null and second != null and rival != null, "three cities founded for the yield totals")
+	if first == null or second == null or rival == null:
+		return
+	second.population = 3
+	for cell in game.territory_cells(first):
+		if cell != first.cell:
+			game.map.set_land(cell, "forest")
+	var food := int(game.city_yields(first)["food"]) + int(game.city_yields(second)["food"])
+	var production := int(game.city_yields(first)["production"]) + int(game.city_yields(second)["production"])
+	_ok(game.food_per_turn(0) == food, "empire food is the sum of the two city food yields (%d)" % food)
+	_ok(game.production_per_turn(0) == production, "empire production is the sum of the two city production yields (%d)" % production)
+	_ok(game.food_per_turn(1) == int(game.city_yields(rival)["food"]), "a rival's food counts only its own city")
+	_ok(game.food_per_turn(2) == 0 and game.production_per_turn(2) == 0, "a player without cities stays at 0")
+
+
+func _test_minimap() -> void:
+	print("[minimap]")
+	var game := _blank_setup()
+	var cfg := game.config
+	var size := Minimap.image_size(game.map.width, game.map.height)
+	var image := Minimap.render(game, cfg)
+	_ok(image.get_size() == size and size == Vector2i(game.map.width * 2 + 1, game.map.height * 2), "the image is 2 px per cell plus the odd-row shift")
+	var hidden := cfg.fog_hidden_color()
+	hidden.a = 1.0
+	_ok(_rgb8(image.get_pixel(0, 0), hidden), "an unrevealed cell is the fog hidden colour")
+	var city := game.found_city(game.spawn_unit(cfg.human_index, "settler", Vector2i(9, 9)))
+	_ok(city != null, "a human city for the minimap")
+	if city == null:
+		return
+	var far := Vector2i(game.map.width - 1, game.map.height - 1)
+	game.fog._sight[game.fog._index(cfg.human_index, far)] = FogState.Sight.REVEALED
+	game.map.set_land(far, "water")
+	image = Minimap.render(game, cfg)
+	var tint := Color.html(game.players[cfg.human_index].color)
+	var plains: Color = Minimap.LAND_COLORS["plains"]
+	_ok(_rgb8(image.get_pixel(9 * 2 + 1, 9 * 2), plains.lerp(tint, Minimap.INSIDE_BLEND)), "an odd-row interior city tile blends the owner colour, shifted 1 px")
+	var edge := Hex.axial_to_offset(Hex.offset_to_axial(city.cell) + Vector2i(game.config.border_start_radius, 0))
+	_ok(_rgb8(image.get_pixel(edge.x * 2 + (edge.y & 1), edge.y * 2), tint), "a border tile is the owner colour")
+	var water: Color = Minimap.LAND_COLORS["water"]
+	_ok(_rgb8(image.get_pixel(far.x * 2 + (far.y & 1), far.y * 2), water.blend(cfg.fog_dim_color())), "an explored tile out of sight is dimmed")
+	_ok(Minimap.cell_color(game, cfg, Vector2i(0, 0)).is_equal_approx(hidden), "unrevealed land never shows through")
+	var view := Minimap.new()
+	view.show_map(game, cfg, Vector2(64, 54), Vector2(128, 81))
+	_ok(view.custom_minimum_size == Vector2(size * Minimap.PX), "the control is the image at PX per pixel")
+	var point := Vector2(700, 400)
+	_ok(view.screen_to_local(view.local_to_screen(point)).is_equal_approx(point), "minimap and map coordinates round-trip")
+	_ok(view.local_to_screen(Vector2(64, 54)).is_equal_approx(Vector2.ONE * Minimap.PX), "cell (0, 0) centre is image pixel (1, 1)")
+	var pans: Array[Vector2] = []
+	view.pan_requested.connect(func(at: Vector2) -> void: pans.append(at))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = view.local_to_screen(point)
+	view._gui_input(press)
+	_ok(pans.size() == 1 and pans[0].is_equal_approx(point), "a click asks the view to pan to that map point")
+	view.free()
+
+
+## Image pixels are 8 bits per channel.
+func _rgb8(got: Color, want: Color) -> bool:
+	var step := 1.5 / 255.0
+	return absf(got.r - want.r) <= step and absf(got.g - want.g) <= step and absf(got.b - want.b) <= step and absf(got.a - want.a) <= step
+
+
+func _check_hud(view: Node, setup: GameSetup) -> void:
+	var settler: PlayerState.UnitState = null
+	for unit in setup.players[setup.human_index].units:
+		if unit.unit_type == "settler":
+			settler = unit
+	var city := setup.found_city(settler) if settler != null else null
+	_ok(city != null, "the HUD check founds a human city")
+	if city == null:
+		return
+	city.population = 3
+	view.set("_selected_id", -1)
+	view.set("_selected_city_id", city.id)
+	view.set("_panel_city_id", city.id)
+	view.call("_refresh_board")
+	var human := setup.human_index
+	_ok((view.get_node("%CityPopulation") as Label).text == "3", "the city panel badge shows the population")
+	_ok((view.get_node("%FoodLabel") as Label).text == "+%d" % setup.food_per_turn(human), "the top bar shows empire food per turn")
+	_ok((view.get_node("%ProductionLabel") as Label).text == "+%d" % setup.production_per_turn(human), "the top bar shows empire production per turn")
+	_ok(setup.food_per_turn(human) > 0, "the founded city adds food to the total")
+	var bar := view.get_node("%TurnBar") as ProgressBar
+	_ok(is_equal_approx(bar.value, setup.turn) and is_equal_approx(bar.max_value, setup.config.turn_limit), "the turn bar is turn over turn_limit")
+	var minimap := view.get_node("%Minimap") as Minimap
+	_ok(minimap.custom_minimum_size == Vector2(Minimap.image_size(setup.map.width, setup.map.height) * Minimap.PX), "the HUD minimap is sized from the map")
+	_ok(not (view.get_node("%SelectionPanel") as Control).visible, "the unit panel hides with no unit selected")
 
 
 func _fx_counts(layer: Node) -> Vector2i:

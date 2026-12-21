@@ -46,6 +46,21 @@ const _CONSTRUCTION_SCENE: PackedScene = preload("res://scenes/view/construction
 const _HIT_FLASH_SCENE: PackedScene = preload("res://scenes/view/hit_flash.tscn")
 const _POPUP_SCENE: PackedScene = preload("res://scenes/view/info_popup.tscn")
 const _VFX_SCENE: PackedScene = preload("res://scenes/view/forest_vfx.tscn")
+const _AP_PIP_SCENE: PackedScene = preload("res://scenes/ui/ap_pip.tscn")
+const _AP_PIP_ON: Texture2D = preload("res://assets/art/arcade/ui/ap_pip_on.png")
+const _AP_PIP_OFF: Texture2D = preload("res://assets/art/arcade/ui/ap_pip_off.png")
+## Kit stat icon per ability or order. The kit has no ability icons of its own.
+const _BAR_ICONS := {
+	"strike": "strength",
+	"shield_bash": "defense",
+	"shoot": "ranged",
+	"volley": "ranged",
+	"sprint": "ap",
+	"skip": "turn",
+	"fortify": "defense",
+	"found": "border",
+}
+const _LOW_HP := 0.3
 const _VFX_FOREST: Texture2D = preload("res://assets/art/arcade/vfx_grow_forest.png")
 const _CITY_VILLAGE: Texture2D = preload("res://assets/art/city_village.png")
 const _CITY_VILLAGE_MASK: Texture2D = preload("res://assets/art/city_village_mask.png")
@@ -118,7 +133,11 @@ var _leaving: bool = false
 @onready var _actors: Node2D = %Actors
 @onready var _hit_fx: Node2D = %HitFx
 @onready var _turn_label: Label = %TurnLabel
+@onready var _turn_bar: ProgressBar = %TurnBar
 @onready var _mana_label: Label = %ManaLabel
+@onready var _food_label: Label = %FoodLabel
+@onready var _production_label: Label = %ProductionLabel
+@onready var _minimap: Minimap = %Minimap
 @onready var _score_0: Label = %Score0
 @onready var _score_1: Label = %Score1
 @onready var _score_2: Label = %Score2
@@ -127,11 +146,16 @@ var _leaving: bool = false
 @onready var _spell_notice: Label = %SpellNotice
 @onready var _ability_bar: PanelContainer = %AbilityBar
 @onready var _ability_ap: Label = %AbilityApLabel
+@onready var _ap_pips: HBoxContainer = %ApPips
 @onready var _ability_row: HBoxContainer = %AbilityButtons
 @onready var _tooltip: Label = %Tooltip
+@onready var _tooltip_icon: TextureRect = %TooltipIcon
 @onready var _tooltip_panel: PanelContainer = %TooltipPanel
 @onready var _menu: PanelContainer = %InGameMenu
 @onready var _difficulty_label: Label = %DifficultyLabel
+@onready var _selection_panel: PanelContainer = %SelectionPanel
+@onready var _unit_hp_row: HBoxContainer = %HpRow
+@onready var _unit_hp_bar: ProgressBar = %UnitHpBar
 @onready var _selection_title: Label = %SelectionTitle
 @onready var _selection_detail: Label = %SelectionDetail
 @onready var _volcanic_label: Label = %VolcanicWarning
@@ -139,9 +163,12 @@ var _leaving: bool = false
 @onready var _end_button: Button = %EndTurnButton
 @onready var _next_button: Button = %NextUnitButton
 @onready var _end_warning: Label = %EndTurnWarning
+@onready var _end_warning_panel: PanelContainer = %EndTurnWarningPanel
 @onready var _city_panel: PanelContainer = %CityPanel
 @onready var _city_name: Label = %CityName
+@onready var _city_population: Label = %CityPopulation
 @onready var _city_hp: Label = %CityHp
+@onready var _city_hp_bar: ProgressBar = %CityHpBar
 @onready var _city_food: Label = %CityFood
 @onready var _city_production: Label = %CityProduction
 @onready var _city_mana: Label = %CityMana
@@ -160,6 +187,10 @@ var _leaving: bool = false
 @onready var _build_lumber_mill: Button = %BuildLumberMill
 
 
+func _enter_tree() -> void:
+	UiKit.install()
+
+
 func _ready() -> void:
 	_config = GameConfig.load_file()
 	if _config == null:
@@ -176,6 +207,7 @@ func _ready() -> void:
 	_frame_on_human()
 	_tooltip_panel.visible = false
 	_menu.visible = false
+	_minimap.pan_requested.connect(_on_minimap_pan)
 	_build_spell_bar()
 	_refresh_board()
 
@@ -257,6 +289,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _config == null or setup == null:
 		return
+	_minimap.show_view(_visible_map_rect())
 	if _focus_playing():
 		_events.advance(delta)
 		_camera.position = _events.position()
@@ -494,6 +527,7 @@ func _refresh_board() -> void:
 	_drop_lost_city_selection()
 	_paint_map()
 	_fog.show_fog(setup, _config, _map)
+	_refresh_minimap()
 	_refresh_actors()
 	_refresh_borders()
 	_refresh_turn()
@@ -517,8 +551,12 @@ func _drop_lost_city_selection() -> void:
 
 func _refresh_turn() -> void:
 	_turn_label.text = "%d / %d" % [setup.turn, _config.turn_limit]
+	_turn_bar.max_value = _config.turn_limit
+	_turn_bar.value = setup.turn
 	var human := setup.players[setup.human_index]
 	_mana_label.text = "Mana: %d (+%d/turn)" % [human.mana, setup.mana_per_turn(human.index)]
+	_food_label.text = "+%d" % setup.food_per_turn(human.index)
+	_production_label.text = "+%d" % setup.production_per_turn(human.index)
 	_refresh_scores()
 	_refresh_spells()
 
@@ -547,6 +585,7 @@ func _show_result() -> void:
 
 func _refresh_selection() -> void:
 	var unit := _selected_unit()
+	_selection_panel.visible = unit != null
 	if unit == null:
 		_selection_title.text = "No unit selected"
 		_selection_detail.text = ""
@@ -556,13 +595,15 @@ func _refresh_selection() -> void:
 		_selection_title.text = unit.unit_type.capitalize()
 		_selection_detail.text = _unit_summary(unit, stats)
 		_set_volcanic_warning(_volcanic_warning(unit))
+		_unit_hp_row.visible = unit.max_hp > 0
+		_paint_hp_bar(_unit_hp_bar, unit.hp, unit.max_hp)
 	_refresh_abilities()
 	_apply_combat_preview()
 	_refresh_end_warning()
 	_rebuild_move_highlights()
 	if Hex.in_map(Hex.offset_to_axial(_hovered), _config.map_width, _config.map_height):
 		var axial := Hex.offset_to_axial(_hovered)
-		_tooltip.text = _tip_for(_hovered, axial)
+		_show_tip(_tip_for(_hovered, axial))
 
 
 func _selected_unit() -> PlayerState.UnitState:
@@ -665,17 +706,22 @@ func _refresh_end_warning() -> void:
 	if _end_confirm:
 		_end_button.text = "End anyway (Enter)"
 		if setup != null and not setup.units_needing_orders(setup.human_index).is_empty():
-			_end_warning.text = "Units still have AP. End Turn again to continue."
+			_set_end_warning("Units still have AP. End Turn again to continue.")
 		else:
-			_end_warning.text = "Cities still need production. End Turn again to continue."
+			_set_end_warning("Cities still need production. End Turn again to continue.")
 		return
 	if count > 0 and _config.end_turn_warns_if_unordered:
 		var phrase := _orders_phrase(count)
 		_end_button.text = phrase
-		_end_warning.text = phrase
+		_set_end_warning(phrase)
 		return
 	_end_button.text = "End Turn (Enter)"
-	_end_warning.text = ""
+	_set_end_warning("")
+
+
+func _set_end_warning(text: String) -> void:
+	_end_warning.text = text
+	_end_warning_panel.visible = not text.is_empty()
 
 
 func _orders_phrase(count: int) -> String:
@@ -1197,6 +1243,29 @@ func _map_rect() -> Rect2:
 	return rect
 
 
+func _visible_map_rect() -> Rect2:
+	var view := get_viewport().get_canvas_transform().affine_inverse() * get_viewport_rect()
+	return Rect2(_map.to_local(view.position), view.size)
+
+
+func _refresh_minimap() -> void:
+	var origin := _map.map_to_local(Vector2i.ZERO)
+	var step := Vector2(
+		_map.map_to_local(Vector2i(1, 0)).x - origin.x,
+		(_map.map_to_local(Vector2i(0, 2)).y - origin.y) * 0.5)
+	_minimap.show_map(setup, _config, origin, step)
+
+
+## Same lock as the other camera input: no pan while rivals act, an event
+## focus plays, or the menu is open. Like any click, it cancels a pending advance.
+func _on_minimap_pan(map_local: Vector2) -> void:
+	if setup == null or _leaving or _rivals_acting or _focus_playing() or _menu.visible:
+		return
+	_cancel_advance()
+	_camera.position = _map.to_global(map_local)
+	_clamp_camera()
+
+
 func _clamp_camera() -> void:
 	var rect := _map_rect().grow(_config.camera_pan_margin)
 	var pos := _camera.position
@@ -1426,7 +1495,7 @@ func hover_at_local(local: Vector2, screen: Vector2 = Vector2.INF) -> void:
 			_rebuild_spell_highlights()
 		else:
 			_rebuild_ability_highlights()
-	_tooltip.text = _tip_for(cell, axial)
+	_show_tip(_tip_for(cell, axial))
 	_tooltip_panel.visible = true
 	_apply_combat_preview()
 	if screen != Vector2.INF:
@@ -1495,9 +1564,9 @@ func _preview_line(preview: Dictionary) -> String:
 func _apply_combat_preview() -> void:
 	var text := _combat_hover_text()
 	_combat_preview.text = text
-	var color := Color(0.96, 0.95, 0.9, 1)
+	var color := UiKit.YELLOW
 	if not text.is_empty() and not text.begins_with("Damage") and text != "Capture":
-		color = Color(0.95, 0.62, 0.48, 1)
+		color = UiKit.RED
 	_combat_preview.add_theme_color_override("font_color", color)
 
 
@@ -1532,7 +1601,7 @@ func _paint_done(sprite: Sprite2D, unit: PlayerState.UnitState) -> void:
 func _clear_hover() -> void:
 	_hovered = Vector2i(-999999, -999999)
 	_highlight.clear()
-	_tooltip.text = ""
+	_show_tip("")
 	_tooltip_panel.visible = false
 	if _combat_preview != null:
 		_combat_preview.text = ""
@@ -1681,7 +1750,9 @@ func _refresh_city_panel(notice: String = "") -> void:
 		button.disabled = not city_selected
 	var snapshot: Dictionary = setup.city_yields(city)
 	_city_name.text = city.city_name
+	_city_population.text = str(city.population)
 	_city_hp.text = "HP %d / %d" % [city.hp, city.max_hp]
+	_paint_hp_bar(_city_hp_bar, city.hp, city.max_hp)
 	_city_food.text = "Food %d" % int(snapshot["food"])
 	_city_production.text = "Production %d" % int(snapshot["production"])
 	_city_mana.text = "Mana %d" % int(snapshot["mana"])
@@ -1768,12 +1839,15 @@ func _paint_spell_button(button: Button, spell_id: String) -> void:
 	var stats := _config.spell(spell_id)
 	var reason := setup.spell_block_reason(setup.human_index, spell_id)
 	var left := setup.cooldown_left(setup.human_index, spell_id)
-	(button.get_node("Column/NameLabel") as Label).text = stats.spell_name
-	(button.get_node("Column/CostLabel") as Label).text = "%d mana" % stats.mana
-	var shape := "Radius %d" % stats.radius
-	if stats.shape == "line":
-		shape = "Line %d" % stats.length
-	(button.get_node("Column/ShapeLabel") as Label).text = shape
+	var name_label := button.get_node("Column/NameLabel") as Label
+	name_label.text = stats.spell_name
+	(button.get_node("Column/Footer/CostLabel") as Label).text = str(stats.mana)
+	var area := "area_line" if stats.shape == "line" else "area_radius"
+	(button.get_node("Column/Footer/AreaIcon") as TextureRect).texture = UiKit.icon(area, 16)
+	(button.get_node("Column/Footer/CooldownIcon") as TextureRect).visible = left > 0
+	var cooldown_label := button.get_node("Column/Footer/CooldownLabel") as Label
+	cooldown_label.visible = left > 0
+	cooldown_label.text = str(left)
 	var shown := reason
 	if reason == SpellRules.REASON_TURN:
 		shown = _spell_limit_tooltip()
@@ -1784,25 +1858,11 @@ func _paint_spell_button(button: Button, spell_id: String) -> void:
 		state = "Cooldown %d" % left
 	elif not shown.is_empty():
 		state = shown
-	var state_label := button.get_node("Column/StateLabel") as Label
-	state_label.text = state
+	(button.get_node("Column/StateLabel") as Label).text = state
 	button.disabled = not reason.is_empty()
 	button.tooltip_text = shown
-	var muted := button.disabled
-	var name_color := Color(0.78, 0.78, 0.8) if muted else Color(0.97, 0.96, 0.92)
-	var cost_color := Color(0.62, 0.8, 0.96) if muted else Color(0.72, 0.88, 1.0)
-	var shape_color := Color(0.74, 0.74, 0.7) if muted else Color(0.9, 0.9, 0.84)
-	(button.get_node("Column/NameLabel") as Label).add_theme_color_override("font_color", name_color)
-	(button.get_node("Column/CostLabel") as Label).add_theme_color_override("font_color", cost_color)
-	(button.get_node("Column/ShapeLabel") as Label).add_theme_color_override("font_color", shape_color)
-	var state_color := Color(0.95, 0.62, 0.48) if muted else Color(0.9, 0.9, 0.84)
-	state_label.add_theme_color_override("font_color", state_color)
-	if muted:
-		button.modulate = Color(0.92, 0.92, 0.94)
-	elif _spell_id == spell_id:
-		button.modulate = Color(0.88, 0.95, 1.0)
-	else:
-		button.modulate = Color.WHITE
+	(button.get_node("Column/Icon") as TextureRect).texture = UiKit.icon("spell_%s" % spell_id, 48, button.disabled)
+	_paint_kit_button(button, name_label, button.disabled, _spell_id == spell_id)
 
 
 func _on_spell_pressed(spell_id: String) -> void:
@@ -1824,7 +1884,7 @@ func _on_spell_pressed(spell_id: String) -> void:
 	_rebuild_move_highlights()
 	_refresh_city_panel()
 	if setup.map.in_bounds(_hovered):
-		_tooltip.text = _tip_for(_hovered, Hex.offset_to_axial(_hovered))
+		_show_tip(_tip_for(_hovered, Hex.offset_to_axial(_hovered)))
 		_tooltip_panel.visible = true
 
 
@@ -1844,7 +1904,7 @@ func _cancel_targeting() -> void:
 	if setup != null and setup.map.in_bounds(_hovered):
 		_highlight.clear()
 		_highlight.set_cell(_hovered, _HIGHLIGHT_SOURCE, Vector2i.ZERO)
-		_tooltip.text = _tip_for(_hovered, Hex.offset_to_axial(_hovered))
+		_show_tip(_tip_for(_hovered, Hex.offset_to_axial(_hovered)))
 
 
 func _cast_at_screen(screen: Vector2) -> void:
@@ -1876,17 +1936,35 @@ func _cast_at_screen(screen: Vector2) -> void:
 	_highlight.clear()
 	_rebuild_spell_highlights()
 	if setup.map.in_bounds(cell):
-		_tooltip.text = _tip_for(cell, Hex.offset_to_axial(cell))
+		_show_tip(_tip_for(cell, Hex.offset_to_axial(cell)))
 	else:
 		var stats := _config.spell(_spell_id)
-		_tooltip.text = "%s · %d mana\n%s" % [stats.spell_name, stats.mana, reason]
+		_show_tip("%s · %d mana\n%s" % [stats.spell_name, stats.mana, reason])
 	_tooltip_panel.visible = true
 	_place_tooltip(screen)
 
 
+## The hover tooltip. An armed spell puts its 40 px icon beside the text.
+func _show_tip(text: String) -> void:
+	_tooltip.text = text
+	var icon: Texture2D = null
+	if not _spell_id.is_empty() and not text.is_empty():
+		icon = UiKit.icon("spell_%s" % _spell_id, 40)
+	_tooltip_icon.texture = icon
+	_tooltip_icon.visible = icon != null
+	_tooltip_panel.reset_size()
+
+
+func _paint_hp_bar(bar: ProgressBar, hp: int, max_hp: int) -> void:
+	bar.max_value = maxi(max_hp, 1)
+	bar.value = hp
+	var low := max_hp > 0 and float(hp) / float(max_hp) <= _LOW_HP
+	bar.theme_type_variation = &"LowHpBar" if low else &""
+
+
 func _place_tooltip(screen: Vector2) -> void:
-	var needed := _tooltip.get_minimum_size() + Vector2(24, 16)
-	_tooltip_panel.size = needed
+	_tooltip_panel.reset_size()
+	var needed := _tooltip_panel.size
 	var pos := screen + Vector2(16, 16)
 	var view := get_viewport_rect().size
 	if pos.x + needed.x > view.x - 8.0:
@@ -2030,9 +2108,9 @@ func _use_ability_at_screen(screen: Vector2) -> void:
 	_rebuild_ability_highlights()
 	_apply_combat_preview()
 	if setup.map.in_bounds(cell):
-		_tooltip.text = _tip_for(cell, Hex.offset_to_axial(cell))
+		_show_tip(_tip_for(cell, Hex.offset_to_axial(cell)))
 	else:
-		_tooltip.text = "%s\n%s" % [_config.ability(_ability_id).ability_name, reason]
+		_show_tip("%s\n%s" % [_config.ability(_ability_id).ability_name, reason])
 	_tooltip_panel.visible = true
 	_place_tooltip(screen)
 
@@ -2052,8 +2130,22 @@ func _refresh_abilities() -> void:
 		_ability_id = ""
 	var stats := _config.unit(unit.unit_type)
 	_ability_ap.text = "AP %d / %d" % [unit.ap, stats.ap]
+	_paint_ap_pips(unit.ap, stats.ap)
 	_ability_bar.visible = true
 	_rebuild_ability_buttons(unit)
+
+
+## One pip per AP in the pool, more after Sprint lifts AP past it.
+func _paint_ap_pips(ap: int, pool: int) -> void:
+	var count := maxi(ap, pool)
+	while _ap_pips.get_child_count() < count:
+		_ap_pips.add_child(_AP_PIP_SCENE.instantiate())
+	while _ap_pips.get_child_count() > count:
+		var extra := _ap_pips.get_child(_ap_pips.get_child_count() - 1)
+		_ap_pips.remove_child(extra)
+		extra.queue_free()
+	for i in count:
+		(_ap_pips.get_child(i) as TextureRect).texture = _AP_PIP_ON if i < ap else _AP_PIP_OFF
 
 
 func _rebuild_ability_buttons(unit: PlayerState.UnitState) -> void:
@@ -2105,7 +2197,7 @@ func _paint_ability_button(button: Button, unit: PlayerState.UnitState, ability_
 		state = "Targeting"
 	elif not reason.is_empty():
 		state = reason
-	_paint_bar_button(button, state, reason, _ability_id == ability_id and reason.is_empty())
+	_paint_bar_button(button, ability_id, state, reason, _ability_id == ability_id and reason.is_empty())
 	var hotkey := button.get_node("Column/HotkeyLabel") as Label
 	hotkey.text = ""
 	hotkey.visible = false
@@ -2116,32 +2208,25 @@ func _paint_order_button(button: Button, order_name: String, hotkey_text: String
 	(button.get_node("Column/CostLabel") as Label).text = cost
 	(button.get_node("Column/CooldownLabel") as Label).text = "–"
 	var state := "Ready" if reason.is_empty() else reason
-	_paint_bar_button(button, state, reason, false)
+	_paint_bar_button(button, button.name.trim_prefix("Order_"), state, reason, false)
 	var hotkey := button.get_node("Column/HotkeyLabel") as Label
 	hotkey.text = hotkey_text
 	hotkey.visible = not hotkey_text.is_empty()
 
 
-func _paint_bar_button(button: Button, state: String, reason: String, targeting: bool) -> void:
-	var state_label := button.get_node("Column/StateLabel") as Label
-	state_label.text = state
+func _paint_bar_button(button: Button, icon_id: String, state: String, reason: String, targeting: bool) -> void:
+	(button.get_node("Column/StateLabel") as Label).text = state
 	button.disabled = not reason.is_empty()
 	button.tooltip_text = reason
-	var muted := button.disabled
-	var name_color := Color(0.78, 0.78, 0.8) if muted else Color(0.97, 0.96, 0.92)
-	var cost_color := Color(0.62, 0.8, 0.96) if muted else Color(0.72, 0.88, 1.0)
-	var quiet := Color(0.74, 0.74, 0.7) if muted else Color(0.9, 0.9, 0.84)
-	(button.get_node("Column/NameLabel") as Label).add_theme_color_override("font_color", name_color)
-	(button.get_node("Column/CostLabel") as Label).add_theme_color_override("font_color", cost_color)
-	(button.get_node("Column/CooldownLabel") as Label).add_theme_color_override("font_color", quiet)
-	var state_color := Color(0.95, 0.62, 0.48) if muted else Color(0.9, 0.9, 0.84)
-	state_label.add_theme_color_override("font_color", state_color)
-	if muted:
-		button.modulate = Color(0.92, 0.92, 0.94)
-	elif targeting:
-		button.modulate = Color(0.88, 0.95, 1.0)
-	else:
-		button.modulate = Color.WHITE
+	var icon := button.get_node("Column/Icon") as TextureRect
+	icon.texture = UiKit.icon(str(_BAR_ICONS.get(icon_id, "strength")), 24, button.disabled)
+	_paint_kit_button(button, button.get_node("Column/NameLabel") as Label, button.disabled, targeting)
+
+
+## Kit text colours: white, grey when disabled. Targeting uses the selected face.
+func _paint_kit_button(button: Button, name_label: Label, muted: bool, targeting: bool) -> void:
+	name_label.add_theme_color_override("font_color", UiKit.GREY if muted else UiKit.WHITE)
+	button.theme_type_variation = &"SelectedButton" if targeting and not muted else &""
 
 
 func _on_ability_pressed(ability_id: String) -> void:
@@ -2171,7 +2256,7 @@ func _on_ability_pressed(ability_id: String) -> void:
 	_rebuild_move_highlights()
 	_apply_combat_preview()
 	if setup.map.in_bounds(_hovered):
-		_tooltip.text = _tip_for(_hovered, Hex.offset_to_axial(_hovered))
+		_show_tip(_tip_for(_hovered, Hex.offset_to_axial(_hovered)))
 		_tooltip_panel.visible = true
 
 
