@@ -51,10 +51,19 @@ const _ABILITY_SCENE: PackedScene = preload("res://scenes/ui/ability_button.tscn
 const _BUILDING_SCENE: PackedScene = preload("res://scenes/view/building_marker.tscn")
 const _CONSTRUCTION_SCENE: PackedScene = preload("res://scenes/view/construction_marker.tscn")
 const _HIT_FLASH_SCENE: PackedScene = preload("res://scenes/view/hit_flash.tscn")
-const _DAMAGE_NUMBER_SCENE: PackedScene = preload("res://scenes/view/damage_number.tscn")
-## View-only. Flash and number stay inside camera.event_focus_linger_sec.
+const _POPUP_SCENE: PackedScene = preload("res://scenes/view/info_popup.tscn")
+const _VFX_SCENE: PackedScene = preload("res://scenes/view/forest_vfx.tscn")
+const _VFX_FOREST: Texture2D = preload("res://assets/art/arcade/vfx_grow_forest.png")
+const _CITY_VILLAGE: Texture2D = preload("res://assets/art/city_village.png")
+const _CITY_VILLAGE_MASK: Texture2D = preload("res://assets/art/city_village_mask.png")
+const _CITY_TOWN: Texture2D = preload("res://assets/art/city_town.png")
+const _CITY_TOWN_MASK: Texture2D = preload("res://assets/art/city_town_mask.png")
+## View-only. Flash and the damage popup stay inside camera.event_focus_linger_sec.
 const _HIT_FLASH_FRAC := 0.25
 const _DAMAGE_NUMBER_FRAC := 1.0
+## Unit and city sprite rects, top-left relative to the ground point.
+const _UNIT_SPRITE := Rect2(-32, -56, 64, 72)
+const _CITY_SPRITE := Rect2(-64, -74, 128, 128)
 const _UNIT_ART := {
 	"settler": ["res://assets/art/unit_settler.png", "res://assets/art/unit_settler_mask.png"],
 	"scout": ["res://assets/art/unit_scout.png", "res://assets/art/unit_scout_mask.png"],
@@ -497,6 +506,7 @@ func _refresh_board() -> void:
 	_refresh_turn()
 	_refresh_selection()
 	_refresh_city_panel()
+	_play_art_events()
 
 
 func _drop_lost_city_selection() -> void:
@@ -979,7 +989,10 @@ func _refresh_actors() -> void:
 		marker.name = "City_%d" % city.id
 		marker.position = _map.map_to_local(city.cell)
 		var sprite := marker.get_node("Sprite") as Sprite2D
+		var grown := city.population >= GameSetup.TOWN_POPULATION
+		sprite.texture = _CITY_TOWN if grown else _CITY_VILLAGE
 		var mat := (sprite.material as ShaderMaterial).duplicate() as ShaderMaterial
+		mat.set_shader_parameter("team_mask", _CITY_TOWN_MASK if grown else _CITY_VILLAGE_MASK)
 		mat.set_shader_parameter("team_color", Color.html(setup.players[city.player].color))
 		sprite.material = mat
 		(marker.get_node("Name") as Label).text = city.city_name
@@ -1219,10 +1232,10 @@ func _after_focus() -> void:
 	_refresh_board()
 
 
-## Flash and floating "-N" at linger start. N is hp_lost from the notice, not
-## the live HP bar (which may already include end-of-turn heal). Both parent
-## under HitFx so a board refresh during the linger does not wipe them, including
-## the tile flash when the unit was already removed from Actors.
+## Flash and the arcade damage popup at linger start. The blank strip draws
+## "-" plus this hit's hp_lost. Both parent under HitFx so a board refresh
+## during the linger does not wipe them, including the tile flash when the
+## unit was already removed.
 func _play_focus_fx(notice: Dictionary) -> void:
 	_clear_focus_fx()
 	if _hit_fx == null or _map == null or _config == null:
@@ -1241,11 +1254,106 @@ func _play_focus_fx(notice: Dictionary) -> void:
 	flash.play(flash_sec)
 	if lost <= 0:
 		return
-	var number := _DAMAGE_NUMBER_SCENE.instantiate() as Label
-	number.position = _map.map_to_local(cell)
-	_hit_fx.add_child(number)
-	_focus_fx.append(number)
-	number.play(lost, number_sec)
+	var kind := str(notice.get("kind", "unit"))
+	if kind != "city":
+		kind = "unit"
+	var popup := _spawn_popup(cell, kind, "damage", PopupText.damage_text(lost), "damage", number_sec)
+	if popup != null:
+		_focus_fx.append(popup)
+
+
+## Terrain, town, and building cues queued by core. One terrain popup per cast,
+## at the target only. Grow Forest also plays one burst per tile that changed.
+func _play_art_events() -> void:
+	if setup == null or _hit_fx == null or _map == null:
+		return
+	var events := setup.take_art_events()
+	if events.is_empty():
+		return
+	var seconds := _art_seconds()
+	var space := _popup_space()
+	var occupied: Array = space["rects"]
+	var blockers := int(space["blockers"])
+	for event in events:
+		var row: Dictionary = event
+		var cat := str(row.get("cat", ""))
+		var cell: Vector2i = row["cell"]
+		if cat == "terrain":
+			if _art_seen(cell):
+				var land := PopupText.terrain_text(str(row.get("land", "")))
+				_spawn_popup_in(cell, "tile", "terrain", land, "terrain", occupied, blockers, seconds)
+			_play_forest_vfx(row, seconds)
+		elif cat == "town" and _art_seen(cell):
+			_spawn_popup_in(cell, "city", "town", "TOWN!", "building", occupied, blockers, seconds)
+		elif cat == "building" and _art_seen(cell):
+			var built := PopupText.building_text(str(row.get("building", "")))
+			_spawn_popup_in(cell, "tile", "building", built, "building", occupied, blockers, seconds)
+
+
+func _play_forest_vfx(event: Dictionary, seconds: float) -> void:
+	if str(event.get("spell", "")) != "grow_forest":
+		return
+	var changed: Array = event.get("changed", [])
+	for cell in changed:
+		var here := cell as Vector2i
+		if not _art_seen(here):
+			continue
+		var burst := _VFX_SCENE.instantiate() as FrameStrip
+		burst.cat = "vfx"
+		burst.position = _map.map_to_local(here)
+		_hit_fx.add_child(burst)
+		burst.play(_VFX_FOREST, FrameStrip.VFX_FRAMES, seconds)
+
+
+func _spawn_popup(cell: Vector2i, kind: String, cat: String, text: String, label_kind: String, seconds: float) -> FrameStrip:
+	var space := _popup_space()
+	return _spawn_popup_in(cell, kind, cat, text, label_kind, space["rects"], int(space["blockers"]), seconds)
+
+
+func _spawn_popup_in(cell: Vector2i, kind: String, cat: String, text: String, label_kind: String, occupied: Array, blockers: int, seconds: float) -> FrameStrip:
+	var size := PopupText.frame_size(text, label_kind)
+	var ground := _map.map_to_local(cell)
+	var pos := FrameStrip.place(size, ground, kind, occupied, blockers, 0.0)
+	occupied.append(Rect2(pos, size))
+	var popup := _POPUP_SCENE.instantiate() as FrameStrip
+	popup.cat = cat
+	popup.position = pos
+	_hit_fx.add_child(popup)
+	popup.play_label(text, label_kind, seconds)
+	return popup
+
+
+func _art_seconds() -> float:
+	if _config == null:
+		return 0.0
+	return _timing_seconds(_config.camera_event_focus_linger_sec)
+
+
+func _art_seen(cell: Vector2i) -> bool:
+	if setup == null or setup.fog == null or setup.map == null or not setup.map.in_bounds(cell):
+		return false
+	return setup.fog.sight(setup.human_index, cell) != FogState.Sight.UNREVEALED
+
+
+## Unit and city sprites first, then popups already on HitFx. VFX is not a blocker.
+func _popup_space() -> Dictionary:
+	var rects: Array[Rect2] = []
+	if _actors != null:
+		for child in _actors.get_children():
+			if child is Sprite2D and str(child.name).begins_with("Unit_"):
+				rects.append(Rect2((child as Node2D).position + _UNIT_SPRITE.position, _UNIT_SPRITE.size))
+			elif child is Node2D and str(child.name).begins_with("City_"):
+				rects.append(Rect2((child as Node2D).position + _CITY_SPRITE.position, _CITY_SPRITE.size))
+	var blockers := rects.size()
+	if _hit_fx != null:
+		for child in _hit_fx.get_children():
+			if not (child is FrameStrip) or child.is_queued_for_deletion():
+				continue
+			var strip := child as FrameStrip
+			if strip.centered or strip.cat == "vfx":
+				continue
+			rects.append(Rect2(strip.position, strip.frame_size()))
+	return {"rects": rects, "blockers": blockers}
 
 
 func _clear_focus_fx() -> void:

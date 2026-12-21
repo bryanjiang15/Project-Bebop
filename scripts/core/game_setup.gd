@@ -86,6 +86,10 @@ var _resolving_turn: bool = false
 var _eliminated_now: bool = false
 ## Damage the view may pan to. Combat does not read this. Drained by take_focus_notices.
 var _focus_notices: Array[Dictionary] = []
+## Terrain, town, and building cues for the arcade popups. Drained by take_art_events.
+var _art_events: Array[Dictionary] = []
+## Village sprite becomes the town sprite at this population. Not a config key.
+const TOWN_POPULATION := 4
 var _focus_batch: int = 0
 var _focus_seq: int = 0
 ## Menu choice. Empty until the main menu sets it. Not written to disk.
@@ -1882,10 +1886,12 @@ func cast_spell(player_index: int, spell_id: String, target: Vector2i, direction
 	if not reason.is_empty():
 		return reason
 	var stats := config.spell(spell_id)
+	var preview := spell_preview(player_index, spell_id, target, direction)
+	var from_land := map.land_at(target)
 	var logging := log != null and log.active
 	var event := {}
 	if logging:
-		event = _cast_log_event(player_index, spell_id, target, direction, spell_preview(player_index, spell_id, target, direction))
+		event = _cast_log_event(player_index, spell_id, target, direction, preview)
 	var tiles := affected_tiles(spell_id, target, direction)
 	var watched := _spell_watch(tiles)
 	for cell in tiles:
@@ -1904,6 +1910,17 @@ func cast_spell(player_index: int, spell_id: String, target: Vector2i, direction
 		player.spell_cooldowns[spell_id] = stats.cooldown
 	if logging:
 		log.append(event)
+	var changed: Array[Vector2i] = []
+	for cell in preview["changed"]:
+		changed.append(cell)
+	_art_events.append({
+		"cat": "terrain",
+		"cell": target,
+		"spell": spell_id,
+		"from": from_land,
+		"land": stats.land,
+		"changed": changed,
+	})
 	return ""
 
 
@@ -2224,6 +2241,14 @@ func _apply_volcanic_damage() -> void:
 func take_focus_notices() -> Array:
 	var out: Array = _focus_notices.duplicate()
 	_focus_notices.clear()
+	return out
+
+
+## One entry per successful cast, town threshold, or finished building.
+## Empty after a drain. A rejected cast writes nothing.
+func take_art_events() -> Array:
+	var out: Array = _art_events.duplicate()
+	_art_events.clear()
 	return out
 
 
@@ -2566,7 +2591,10 @@ func _claim_cell(city: MapCity, cell: Vector2i) -> void:
 
 func _resolve_city(city: MapCity) -> int:
 	var snapshot: Dictionary = city_yields(city)
+	var before_pop := city.population
 	CityRules.apply_growth(config, city, int(snapshot["food"]))
+	if before_pop < TOWN_POPULATION and city.population >= TOWN_POPULATION:
+		_art_events.append({"cat": "town", "cell": city.cell})
 	_apply_production(city, int(snapshot["production"]))
 	_expand_borders(city)
 	return int(snapshot["mana"])
@@ -2623,6 +2651,7 @@ func _finish_item(city: MapCity, item: MapCity.Item) -> bool:
 		building.kind = item.item_id
 		building.cell = item.cell
 		city.buildings.append(building)
+		_art_events.append({"cat": "building", "cell": item.cell, "building": item.item_id})
 		return true
 	var dest := _spawn_cell(city, item.item_id)
 	if dest == NO_CELL:
