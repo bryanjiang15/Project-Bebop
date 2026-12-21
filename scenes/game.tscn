@@ -1,41 +1,18 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/view/game_view.gd" id="1_game"]
 [ext_resource type="TileSet" path="res://assets/art/bebop_tileset.tres" id="2_tiles"]
 [ext_resource type="PackedScene" path="res://scenes/ui/menu_button.tscn" id="3_button"]
 [ext_resource type="Script" path="res://scripts/view/fog_overlay.gd" id="4_fog"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bar"]
-bg_color = Color(0.12, 0.13, 0.16, 0.94)
-content_margin_left = 16.0
-content_margin_top = 8.0
-content_margin_right = 16.0
-content_margin_bottom = 8.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tip"]
-bg_color = Color(0.07, 0.08, 0.1, 0.94)
-content_margin_left = 8.0
-content_margin_top = 4.0
-content_margin_right = 8.0
-content_margin_bottom = 4.0
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_growth_bg"]
-bg_color = Color(0.06, 0.07, 0.09, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_growth_fill"]
-bg_color = Color(0.42, 0.75, 0.38, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
+[ext_resource type="Theme" path="res://assets/art/arcade/ui/arcade_theme.tres" id="5_theme"]
+[ext_resource type="Script" path="res://scripts/view/minimap.gd" id="6_minimap"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/mana_24.png" id="7_mana"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/food_24.png" id="8_food"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/production_24.png" id="9_prod"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/turn_24.png" id="10_turn"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/population_16.png" id="11_pop"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/hp_16.png" id="12_hp"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/icons/border_16.png" id="13_border"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("1_game")
@@ -77,484 +54,713 @@ z_index = 5
 
 [node name="UI" type="CanvasLayer" parent="."]
 
-[node name="TopBar" type="PanelContainer" parent="UI"]
+[node name="Hud" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("5_theme")
+
+[node name="TopBar" type="PanelContainer" parent="UI/Hud"]
+layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 112.0
+offset_bottom = 44.0
 grow_horizontal = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
+theme_type_variation = &"BarPanel"
 
-[node name="Row" type="HBoxContainer" parent="UI/TopBar"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="TurnCaption" type="Label" parent="UI/TopBar/Row"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 44
-text = "Turn"
-vertical_alignment = 1
-
-[node name="TurnLabel" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 44
-text = "1 / 50"
-vertical_alignment = 1
-
-[node name="ManaLabel" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.86, 0.98, 1)
-theme_override_font_sizes/font_size = 36
-text = "Mana: 10 (+0/turn)"
-vertical_alignment = 1
-
-[node name="Score0" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-mouse_filter = 0
-theme_override_colors/font_color = Color(0.24, 0.49, 0.86, 1)
-theme_override_font_sizes/font_size = 28
-text = "You 0"
-vertical_alignment = 1
-
-[node name="Score1" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(330, 0)
-layout_mode = 2
-mouse_filter = 0
-theme_override_colors/font_color = Color(0.85, 0.29, 0.24, 1)
-theme_override_font_sizes/font_size = 28
-text = "Rival 2 (aggressive) 0"
-autowrap_mode = 3
-vertical_alignment = 1
-
-[node name="Score2" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(280, 0)
-layout_mode = 2
-mouse_filter = 0
-theme_override_colors/font_color = Color(0.89, 0.64, 0.23, 1)
-theme_override_font_sizes/font_size = 28
-text = "Rival 3 (settler) 0"
-autowrap_mode = 3
-vertical_alignment = 1
-
-[node name="Spacer" type="Control" parent="UI/TopBar/Row"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="EndTurnWarning" type="Label" parent="UI/TopBar/Row"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(380, 0)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.78, 0.42, 1)
-theme_override_font_sizes/font_size = 28
-autowrap_mode = 3
-text = ""
-vertical_alignment = 1
-
-[node name="MenuButton" parent="UI/TopBar/Row" instance=ExtResource("3_button")]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(128, 88)
-layout_mode = 2
-text = "Menu"
-
-[node name="NextUnitButton" parent="UI/TopBar/Row" instance=ExtResource("3_button")]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(236, 88)
-layout_mode = 2
-focus_mode = 0
-text = "Next Unit (.)"
-
-[node name="EndTurnButton" parent="UI/TopBar/Row" instance=ExtResource("3_button")]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(328, 88)
-layout_mode = 2
-theme_override_font_sizes/font_size = 28
-text = "End Turn (Enter)"
-
-[node name="SpellBar" type="PanelContainer" parent="UI"]
-unique_name_in_owner = true
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -920.0
-offset_top = 120.0
-offset_right = 920.0
-offset_bottom = 360.0
-grow_horizontal = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
-
-[node name="SpellColumn" type="VBoxContainer" parent="UI/SpellBar"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="SpellHeader" type="HBoxContainer" parent="UI/SpellBar/SpellColumn"]
-layout_mode = 2
-theme_override_constants/separation = 28
-
-[node name="SpellCount" type="Label" parent="UI/SpellBar/SpellColumn/SpellHeader"]
-unique_name_in_owner = true
-layout_mode = 2
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.86, 0.9, 0.96, 1)
-theme_override_font_sizes/font_size = 28
-text = "Spells 0/1"
-vertical_alignment = 1
-
-[node name="SpellNotice" type="Label" parent="UI/SpellBar/SpellColumn/SpellHeader"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.95, 0.82, 0.42, 1)
-theme_override_font_sizes/font_size = 26
-text = ""
-vertical_alignment = 1
-
-[node name="SpellButtons" type="HBoxContainer" parent="UI/SpellBar/SpellColumn"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/separation = 12
-alignment = 1
-
-[node name="SelectionPanel" type="PanelContainer" parent="UI"]
-unique_name_in_owner = true
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -520.0
-offset_right = 904.0
-offset_bottom = -16.0
-grow_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
-
-[node name="Column" type="VBoxContainer" parent="UI/SelectionPanel"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="SelectionTitle" type="Label" parent="UI/SelectionPanel/Column"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 44
-text = "No unit selected"
-
-[node name="SelectionDetail" type="Label" parent="UI/SelectionPanel/Column"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 36
-text = ""
-
-[node name="VolcanicWarning" type="Label" parent="UI/SelectionPanel/Column"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_colors/font_color = Color(0.97, 0.62, 0.38, 1)
-theme_override_font_sizes/font_size = 36
-text = ""
-
-[node name="CombatPreview" type="Label" parent="UI/SelectionPanel/Column"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 52)
-layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 36
-text = ""
-
-[node name="AbilityBar" type="PanelContainer" parent="UI"]
-unique_name_in_owner = true
-visible = false
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -370.0
-offset_top = -280.0
-offset_right = 338.0
-offset_bottom = -16.0
-grow_horizontal = 2
-grow_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
-
-[node name="BarColumn" type="VBoxContainer" parent="UI/AbilityBar"]
+[node name="Row" type="HBoxContainer" parent="UI/Hud/TopBar"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="AbilityApLabel" type="Label" parent="UI/AbilityBar/BarColumn"]
+[node name="ManaIcon" type="TextureRect" parent="UI/Hud/TopBar/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("7_mana")
+stretch_mode = 3
+
+[node name="ManaLabel" type="Label" parent="UI/Hud/TopBar/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 28
-text = "AP 2 / 2"
-horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.501961, 0.878431, 0.972549, 1)
+text = "Mana: 10 (+0/turn)"
+vertical_alignment = 1
 
-[node name="AbilityButtons" type="HBoxContainer" parent="UI/AbilityBar/BarColumn"]
+[node name="FoodGap" type="Control" parent="UI/Hud/TopBar/Row"]
+custom_minimum_size = Vector2(16, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="FoodIcon" type="TextureRect" parent="UI/Hud/TopBar/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("8_food")
+stretch_mode = 3
+
+[node name="FoodLabel" type="Label" parent="UI/Hud/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+tooltip_text = "Food per turn, all cities"
+theme_override_colors/font_color = Color(0.94902, 0.909804, 0.415686, 1)
+text = "+0"
+vertical_alignment = 1
+
+[node name="ProductionIcon" type="TextureRect" parent="UI/Hud/TopBar/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("9_prod")
+stretch_mode = 3
+
+[node name="ProductionLabel" type="Label" parent="UI/Hud/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+tooltip_text = "Production per turn, all cities"
+theme_override_colors/font_color = Color(0.941176, 0.815686, 0.501961, 1)
+text = "+0"
+vertical_alignment = 1
+
+[node name="Spacer" type="Control" parent="UI/Hud/TopBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Score0" type="Label" parent="UI/Hud/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+text = "You 0"
+vertical_alignment = 1
+
+[node name="Score1" type="Label" parent="UI/Hud/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+text = "Rival 2 (aggressive) 0"
+vertical_alignment = 1
+
+[node name="Score2" type="Label" parent="UI/Hud/TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+text = "Rival 3 (settler) 0"
+vertical_alignment = 1
+
+[node name="MenuButton" parent="UI/Hud/TopBar/Row" instance=ExtResource("3_button")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 32)
+layout_mode = 2
+text = "Menu"
+
+[node name="BottomLeft" type="HBoxContainer" parent="UI/Hud"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = -8.0
+offset_right = 8.0
+offset_bottom = -8.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="MinimapPanel" type="PanelContainer" parent="UI/Hud/BottomLeft"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_type_variation = &"TitledPanel"
+
+[node name="Column" type="VBoxContainer" parent="UI/Hud/BottomLeft/MinimapPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MapCaption" type="Label" parent="UI/Hud/BottomLeft/MinimapPanel/Column"]
+layout_mode = 2
+text = "Map"
+
+[node name="Minimap" type="Control" parent="UI/Hud/BottomLeft/MinimapPanel/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+script = ExtResource("6_minimap")
+
+[node name="SelectionPanel" type="PanelContainer" parent="UI/Hud/BottomLeft"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+size_flags_vertical = 8
+theme_type_variation = &"TitledPanel"
+
+[node name="Column" type="VBoxContainer" parent="UI/Hud/BottomLeft/SelectionPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="SelectionTitle" type="Label" parent="UI/Hud/BottomLeft/SelectionPanel/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+text = "No unit selected"
+
+[node name="HpRow" type="HBoxContainer" parent="UI/Hud/BottomLeft/SelectionPanel/Column"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 6
-alignment = 1
 
-[node name="OrderGap" type="Control" parent="UI/AbilityBar/BarColumn/AbilityButtons"]
-custom_minimum_size = Vector2(8, 0)
+[node name="HpIcon" type="TextureRect" parent="UI/Hud/BottomLeft/SelectionPanel/Column/HpRow"]
 layout_mode = 2
-mouse_filter = 2
+size_flags_vertical = 4
+texture = ExtResource("12_hp")
+stretch_mode = 3
 
-[node name="TooltipPanel" type="PanelContainer" parent="UI"]
+[node name="UnitHpBar" type="ProgressBar" parent="UI/Hud/BottomLeft/SelectionPanel/Column/HpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="SelectionDetail" type="Label" parent="UI/Hud/BottomLeft/SelectionPanel/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
+text = ""
+
+[node name="VolcanicWarning" type="Label" parent="UI/Hud/BottomLeft/SelectionPanel/Column"]
 unique_name_in_owner = true
 visible = false
-offset_right = 560.0
-offset_bottom = 200.0
-mouse_filter = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_tip")
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.647059, 0.25098, 1)
+text = ""
 
-[node name="Tooltip" type="Label" parent="UI/TooltipPanel"]
+[node name="CombatPreview" type="Label" parent="UI/Hud/BottomLeft/SelectionPanel/Column"]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 32
-text = "0, 0 plains"
+text = ""
 
-[node name="InGameMenu" type="PanelContainer" parent="UI"]
+[node name="AbilityBar" type="PanelContainer" parent="UI/Hud/BottomLeft"]
 unique_name_in_owner = true
 visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -480.0
-offset_top = -240.0
-offset_right = 480.0
-offset_bottom = 240.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
-
-[node name="Column" type="VBoxContainer" parent="UI/InGameMenu"]
 layout_mode = 2
-theme_override_constants/separation = 24
+size_flags_vertical = 8
+theme_type_variation = &"TitledPanel"
 
-[node name="MenuTitle" type="Label" parent="UI/InGameMenu/Column"]
+[node name="BarColumn" type="VBoxContainer" parent="UI/Hud/BottomLeft/AbilityBar"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 44
-text = "Menu"
+theme_override_constants/separation = 12
+
+[node name="TitleRow" type="HBoxContainer" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="AbilityCaption" type="Label" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn/TitleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Abilities and orders"
+
+[node name="ApPips" type="HBoxContainer" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="AbilityApLabel" type="Label" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "AP 2 / 2"
+
+[node name="AbilityButtons" type="HBoxContainer" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="OrderGap" type="Control" parent="UI/Hud/BottomLeft/AbilityBar/BarColumn/AbilityButtons"]
+custom_minimum_size = Vector2(12, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="SpellBar" type="PanelContainer" parent="UI/Hud/BottomLeft"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 8
+theme_type_variation = &"TitledPanel"
+
+[node name="SpellColumn" type="VBoxContainer" parent="UI/Hud/BottomLeft/SpellBar"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SpellHeader" type="HBoxContainer" parent="UI/Hud/BottomLeft/SpellBar/SpellColumn"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SpellCaption" type="Label" parent="UI/Hud/BottomLeft/SpellBar/SpellColumn/SpellHeader"]
+layout_mode = 2
+text = "Spells"
+
+[node name="SpellNotice" type="Label" parent="UI/Hud/BottomLeft/SpellBar/SpellColumn/SpellHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94902, 0.909804, 0.415686, 1)
+text = ""
 horizontal_alignment = 1
 
-[node name="DifficultyLabel" type="Label" parent="UI/InGameMenu/Column"]
+[node name="SpellCount" type="Label" parent="UI/Hud/BottomLeft/SpellBar/SpellColumn/SpellHeader"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 28
-text = "Difficulty"
-horizontal_alignment = 1
-autowrap_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94902, 0.909804, 0.415686, 1)
+text = "Spells 0/1"
 
-[node name="RestartButton" parent="UI/InGameMenu/Column" instance=ExtResource("3_button")]
+[node name="SpellButtons" type="HBoxContainer" parent="UI/Hud/BottomLeft/SpellBar/SpellColumn"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Restart"
+theme_override_constants/separation = 4
 
-[node name="MainMenuButton" parent="UI/InGameMenu/Column" instance=ExtResource("3_button")]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Main Menu"
-
-[node name="CityPanel" type="PanelContainer" parent="UI"]
-unique_name_in_owner = true
-visible = false
+[node name="TurnColumn" type="VBoxContainer" parent="UI/Hud"]
+layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -936.0
-offset_top = -1120.0
-offset_right = -16.0
-offset_bottom = -16.0
+offset_left = -8.0
+offset_top = -8.0
+offset_right = -8.0
+offset_bottom = -8.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxFlat_bar")
+mouse_filter = 2
+theme_override_constants/separation = 6
 
-[node name="Column" type="VBoxContainer" parent="UI/CityPanel"]
+[node name="EndTurnWarningPanel" type="PanelContainer" parent="UI/Hud/TurnColumn"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+size_flags_horizontal = 8
+theme_type_variation = &"TooltipPanel"
+
+[node name="EndTurnWarning" type="Label" parent="UI/Hud/TurnColumn/EndTurnWarningPanel"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94902, 0.909804, 0.415686, 1)
+text = ""
+autowrap_mode = 3
+
+[node name="TurnPanel" type="PanelContainer" parent="UI/Hud/TurnColumn"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+
+[node name="Column" type="VBoxContainer" parent="UI/Hud/TurnColumn/TurnPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/TurnColumn/TurnPanel/Column"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="CityName" type="Label" parent="UI/CityPanel/Column"]
-unique_name_in_owner = true
+[node name="TurnIcon" type="TextureRect" parent="UI/Hud/TurnColumn/TurnPanel/Column/Row"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 44
-text = "City"
+size_flags_vertical = 4
+texture = ExtResource("10_turn")
+stretch_mode = 3
 
-[node name="CityHp" type="Label" parent="UI/CityPanel/Column"]
+[node name="TurnCaption" type="Label" parent="UI/Hud/TurnColumn/TurnPanel/Column/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Turn"
+vertical_alignment = 1
+
+[node name="TurnLabel" type="Label" parent="UI/Hud/TurnColumn/TurnPanel/Column/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.62, 0.48, 1)
-theme_override_font_sizes/font_size = 32
+theme_type_variation = &"HeaderLabel"
+text = "1 / 50"
+vertical_alignment = 1
+
+[node name="TurnBar" type="ProgressBar" parent="UI/Hud/TurnColumn/TurnPanel/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+theme_type_variation = &"ProductionBar"
+max_value = 50.0
+value = 1.0
+show_percentage = false
+
+[node name="NextUnitButton" parent="UI/Hud/TurnColumn" instance=ExtResource("3_button")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+focus_mode = 0
+text = "Next Unit (.)"
+
+[node name="EndTurnButton" parent="UI/Hud/TurnColumn" instance=ExtResource("3_button")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "End Turn (Enter)"
+
+[node name="CityPanel" type="PanelContainer" parent="UI/Hud"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -408.0
+offset_top = 52.0
+offset_right = -8.0
+offset_bottom = 52.0
+grow_horizontal = 0
+theme_type_variation = &"TitledPanel"
+
+[node name="Column" type="VBoxContainer" parent="UI/Hud/CityPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleRow" type="HBoxContainer" parent="UI/Hud/CityPanel/Column"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CityName" type="Label" parent="UI/Hud/CityPanel/Column/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"HeaderLabel"
+text = "City"
+vertical_alignment = 1
+
+[node name="PopulationBadge" type="PanelContainer" parent="UI/Hud/CityPanel/Column/TitleRow"]
+layout_mode = 2
+mouse_filter = 0
+tooltip_text = "Population"
+theme_type_variation = &"InsetPanel"
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/CityPanel/Column/TitleRow/PopulationBadge"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="PopulationIcon" type="TextureRect" parent="UI/Hud/CityPanel/Column/TitleRow/PopulationBadge/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("11_pop")
+stretch_mode = 3
+
+[node name="CityPopulation" type="Label" parent="UI/Hud/CityPanel/Column/TitleRow/PopulationBadge/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "1"
+vertical_alignment = 1
+
+[node name="HpRow" type="HBoxContainer" parent="UI/Hud/CityPanel/Column"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HpIcon" type="TextureRect" parent="UI/Hud/CityPanel/Column/HpRow"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("12_hp")
+stretch_mode = 3
+
+[node name="CityHpBar" type="ProgressBar" parent="UI/Hud/CityPanel/Column/HpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+show_percentage = false
+
+[node name="CityHp" type="Label" parent="UI/Hud/CityPanel/Column/HpRow"]
+unique_name_in_owner = true
+layout_mode = 2
 text = "HP 100 / 100"
 
-[node name="YieldRow" type="HBoxContainer" parent="UI/CityPanel/Column"]
+[node name="YieldRow" type="HBoxContainer" parent="UI/Hud/CityPanel/Column"]
 layout_mode = 2
-theme_override_constants/separation = 28
+theme_override_constants/separation = 6
 
-[node name="CityFood" type="Label" parent="UI/CityPanel/Column/YieldRow"]
+[node name="FoodBox" type="PanelContainer" parent="UI/Hud/CityPanel/Column/YieldRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"InsetPanel"
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/CityPanel/Column/YieldRow/FoodBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Icon" type="TextureRect" parent="UI/Hud/CityPanel/Column/YieldRow/FoodBox/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("8_food")
+stretch_mode = 3
+
+[node name="CityFood" type="Label" parent="UI/Hud/CityPanel/Column/YieldRow/FoodBox/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.86, 0.55, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_colors/font_color = Color(0.94902, 0.909804, 0.415686, 1)
 text = "Food 0"
+vertical_alignment = 1
 
-[node name="CityProduction" type="Label" parent="UI/CityPanel/Column/YieldRow"]
+[node name="ProductionBox" type="PanelContainer" parent="UI/Hud/CityPanel/Column/YieldRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"InsetPanel"
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/CityPanel/Column/YieldRow/ProductionBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Icon" type="TextureRect" parent="UI/Hud/CityPanel/Column/YieldRow/ProductionBox/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("9_prod")
+stretch_mode = 3
+
+[node name="CityProduction" type="Label" parent="UI/Hud/CityPanel/Column/YieldRow/ProductionBox/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.78, 0.42, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_colors/font_color = Color(0.941176, 0.815686, 0.501961, 1)
 text = "Production 0"
+vertical_alignment = 1
 
-[node name="CityMana" type="Label" parent="UI/CityPanel/Column/YieldRow"]
+[node name="ManaBox" type="PanelContainer" parent="UI/Hud/CityPanel/Column/YieldRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"InsetPanel"
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/CityPanel/Column/YieldRow/ManaBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Icon" type="TextureRect" parent="UI/Hud/CityPanel/Column/YieldRow/ManaBox/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("7_mana")
+stretch_mode = 3
+
+[node name="CityMana" type="Label" parent="UI/Hud/CityPanel/Column/YieldRow/ManaBox/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.75, 0.98, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_colors/font_color = Color(0.501961, 0.878431, 0.972549, 1)
 text = "Mana 0"
+vertical_alignment = 1
 
-[node name="GrowthBar" type="ProgressBar" parent="UI/CityPanel/Column"]
+[node name="GrowthLabel" type="Label" parent="UI/Hud/CityPanel/Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
-theme_override_styles/background = SubResource("StyleBoxFlat_growth_bg")
-theme_override_styles/fill = SubResource("StyleBoxFlat_growth_fill")
+text = "Growth 0 / 16 (+0)"
+
+[node name="GrowthBar" type="ProgressBar" parent="UI/Hud/CityPanel/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
 max_value = 16.0
 show_percentage = false
 
-[node name="GrowthLabel" type="Label" parent="UI/CityPanel/Column"]
-unique_name_in_owner = true
+[node name="BorderRow" type="HBoxContainer" parent="UI/Hud/CityPanel/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 32
-text = "Growth 0 / 16 (+0)"
+theme_override_constants/separation = 6
 
-[node name="BorderLabel" type="Label" parent="UI/CityPanel/Column"]
+[node name="BorderIcon" type="TextureRect" parent="UI/Hud/CityPanel/Column/BorderRow"]
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("13_border")
+stretch_mode = 3
+
+[node name="BorderLabel" type="Label" parent="UI/Hud/CityPanel/Column/BorderRow"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 32
 text = "Radius 1 · next tile in 4"
 
-[node name="QueueCaption" type="Label" parent="UI/CityPanel/Column"]
+[node name="QueueCaption" type="Label" parent="UI/Hud/CityPanel/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
 text = "Queue"
 
-[node name="QueueScroll" type="ScrollContainer" parent="UI/CityPanel/Column"]
-custom_minimum_size = Vector2(0, 180)
+[node name="QueueScroll" type="ScrollContainer" parent="UI/Hud/CityPanel/Column"]
+custom_minimum_size = Vector2(0, 112)
 layout_mode = 2
 horizontal_scroll_mode = 0
 
-[node name="QueueList" type="VBoxContainer" parent="UI/CityPanel/Column/QueueScroll"]
+[node name="QueueList" type="VBoxContainer" parent="UI/Hud/CityPanel/Column/QueueScroll"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
-[node name="BuildCaption" type="Label" parent="UI/CityPanel/Column"]
+[node name="BuildCaption" type="Label" parent="UI/Hud/CityPanel/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
 text = "Build"
 
-[node name="BuildGrid" type="GridContainer" parent="UI/CityPanel/Column"]
+[node name="BuildGrid" type="GridContainer" parent="UI/Hud/CityPanel/Column"]
 layout_mode = 2
-theme_override_constants/h_separation = 16
-theme_override_constants/v_separation = 12
-columns = 2
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 4
 
-[node name="BuildSettler" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildSettler" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Settler"
+alignment = 0
 
-[node name="BuildScout" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildScout" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Scout"
+alignment = 0
 
-[node name="BuildWarrior" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildWarrior" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Warrior"
+alignment = 0
 
-[node name="BuildArcher" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildArcher" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Archer"
+alignment = 0
 
-[node name="BuildGranary" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildGranary" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Granary"
+alignment = 0
 
-[node name="BuildManaWell" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildManaWell" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Mana Well"
+alignment = 0
 
-[node name="BuildLumberMill" parent="UI/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
+[node name="BuildLumberMill" parent="UI/Hud/CityPanel/Column/BuildGrid" instance=ExtResource("3_button")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
 text = "Lumber Mill"
+alignment = 0
 
-[node name="CityReason" type="Label" parent="UI/CityPanel/Column"]
+[node name="CityReason" type="Label" parent="UI/Hud/CityPanel/Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.62, 0.48, 1)
-theme_override_font_sizes/font_size = 32
+theme_override_colors/font_color = Color(1, 0.647059, 0.25098, 1)
 text = ""
 autowrap_mode = 3
 
-[node name="CancelPlaceButton" parent="UI/CityPanel/Column" instance=ExtResource("3_button")]
+[node name="CancelPlaceButton" parent="UI/Hud/CityPanel/Column" instance=ExtResource("3_button")]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(400, 72)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
 text = "Cancel placement"
 
-[connection signal="pressed" from="UI/TopBar/Row/MenuButton" to="." method="_on_menu_pressed"]
-[connection signal="pressed" from="UI/TopBar/Row/NextUnitButton" to="." method="_on_next_unit_pressed"]
-[connection signal="pressed" from="UI/TopBar/Row/EndTurnButton" to="." method="_on_end_turn_pressed"]
-[connection signal="pressed" from="UI/InGameMenu/Column/RestartButton" to="." method="_on_restart_pressed"]
-[connection signal="pressed" from="UI/InGameMenu/Column/MainMenuButton" to="." method="_on_main_menu_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildSettler" to="." method="_on_build_settler_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildScout" to="." method="_on_build_scout_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildWarrior" to="." method="_on_build_warrior_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildArcher" to="." method="_on_build_archer_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildGranary" to="." method="_on_build_granary_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildManaWell" to="." method="_on_build_mana_well_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/BuildGrid/BuildLumberMill" to="." method="_on_build_lumber_mill_pressed"]
-[connection signal="pressed" from="UI/CityPanel/Column/CancelPlaceButton" to="." method="_on_cancel_place_pressed"]
+[node name="TooltipPanel" type="PanelContainer" parent="UI/Hud"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+mouse_filter = 2
+theme_type_variation = &"TooltipPanel"
+
+[node name="Row" type="HBoxContainer" parent="UI/Hud/TooltipPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="TooltipIcon" type="TextureRect" parent="UI/Hud/TooltipPanel/Row"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+stretch_mode = 3
+
+[node name="Tooltip" type="Label" parent="UI/Hud/TooltipPanel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+text = "0, 0 plains"
+
+[node name="InGameMenu" type="PanelContainer" parent="UI/Hud"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(480, 0)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -120.0
+offset_right = 240.0
+offset_bottom = 120.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"TitledPanel"
+
+[node name="Column" type="VBoxContainer" parent="UI/Hud/InGameMenu"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="MenuTitle" type="Label" parent="UI/Hud/InGameMenu/Column"]
+layout_mode = 2
+theme_type_variation = &"HeaderLabel"
+text = "Menu"
+
+[node name="DifficultyLabel" type="Label" parent="UI/Hud/InGameMenu/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
+text = "Difficulty"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="RestartButton" parent="UI/Hud/InGameMenu/Column" instance=ExtResource("3_button")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Restart"
+
+[node name="MainMenuButton" parent="UI/Hud/InGameMenu/Column" instance=ExtResource("3_button")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Main Menu"
+
+[connection signal="pressed" from="UI/Hud/TopBar/Row/MenuButton" to="." method="_on_menu_pressed"]
+[connection signal="pressed" from="UI/Hud/TurnColumn/NextUnitButton" to="." method="_on_next_unit_pressed"]
+[connection signal="pressed" from="UI/Hud/TurnColumn/EndTurnButton" to="." method="_on_end_turn_pressed"]
+[connection signal="pressed" from="UI/Hud/InGameMenu/Column/RestartButton" to="." method="_on_restart_pressed"]
+[connection signal="pressed" from="UI/Hud/InGameMenu/Column/MainMenuButton" to="." method="_on_main_menu_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildSettler" to="." method="_on_build_settler_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildScout" to="." method="_on_build_scout_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildWarrior" to="." method="_on_build_warrior_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildArcher" to="." method="_on_build_archer_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildGranary" to="." method="_on_build_granary_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildManaWell" to="." method="_on_build_mana_well_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/BuildGrid/BuildLumberMill" to="." method="_on_build_lumber_mill_pressed"]
+[connection signal="pressed" from="UI/Hud/CityPanel/Column/CancelPlaceButton" to="." method="_on_cancel_place_pressed"]

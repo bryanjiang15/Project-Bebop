@@ -12,6 +12,10 @@ var _selected: String = ""
 @onready var _description: Label = %DifficultyDescription
 
 
+func _enter_tree() -> void:
+	UiKit.install()
+
+
 func _ready() -> void:
 	_config = GameConfig.load_file()
 	if _config == null:

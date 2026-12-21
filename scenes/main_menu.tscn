@@ -1,7 +1,9 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/view/main_menu.gd" id="1_menu"]
 [ext_resource type="PackedScene" path="res://scenes/ui/menu_button.tscn" id="2_button"]
+[ext_resource type="Theme" path="res://assets/art/arcade/ui/arcade_theme.tres" id="3_theme"]
+[ext_resource type="Texture2D" path="res://assets/art/arcade/ui/logo_project_bebop.png" id="4_logo"]
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
@@ -10,6 +12,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("3_theme")
 script = ExtResource("1_menu")
 
 [node name="Background" type="ColorRect" parent="."]
@@ -19,7 +22,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.1, 0.11, 0.13, 1)
+color = Color(0.101961, 0.0784314, 0.12549, 1)
 
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
@@ -31,64 +34,90 @@ grow_vertical = 2
 
 [node name="Column" type="VBoxContainer" parent="Center"]
 layout_mode = 2
-theme_override_constants/separation = 28
+theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="Center/Column"]
+[node name="Logo" type="TextureRect" parent="Center/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.94, 0.9, 1)
-theme_override_font_sizes/font_size = 96
-text = "Project Bebop"
-horizontal_alignment = 1
+size_flags_horizontal = 4
+texture = ExtResource("4_logo")
+stretch_mode = 3
 
 [node name="Subtitle" type="Label" parent="Center/Column"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.75, 0.76, 0.72, 1)
-theme_override_font_sizes/font_size = 36
+theme_type_variation = &"SubtitleLabel"
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
 text = "Terraforming 4X"
 horizontal_alignment = 1
 
-[node name="DifficultyRow" type="HBoxContainer" parent="Center/Column"]
+[node name="Gap" type="Control" parent="Center/Column"]
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
-theme_override_constants/separation = 16
-alignment = 1
 
-[node name="Difficulty0" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
-unique_name_in_owner = true
+[node name="DifficultyPanel" type="PanelContainer" parent="Center/Column"]
+custom_minimum_size = Vector2(560, 0)
 layout_mode = 2
-custom_minimum_size = Vector2(280, 88)
+size_flags_horizontal = 4
+theme_type_variation = &"TitledPanel"
+
+[node name="Column" type="VBoxContainer" parent="Center/Column/DifficultyPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="DifficultyCaption" type="Label" parent="Center/Column/DifficultyPanel/Column"]
+layout_mode = 2
+text = "Difficulty"
+
+[node name="DifficultyRow" type="HBoxContainer" parent="Center/Column/DifficultyPanel/Column"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Difficulty0" parent="Center/Column/DifficultyPanel/Column/DifficultyRow" instance=ExtResource("2_button")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"ToggleButton"
 toggle_mode = true
 text = "Easy"
 
-[node name="Difficulty1" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
+[node name="Difficulty1" parent="Center/Column/DifficultyPanel/Column/DifficultyRow" instance=ExtResource("2_button")]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-custom_minimum_size = Vector2(280, 88)
+size_flags_horizontal = 3
+theme_type_variation = &"ToggleButton"
 toggle_mode = true
 text = "Normal"
 
-[node name="Difficulty2" parent="Center/Column/DifficultyRow" instance=ExtResource("2_button")]
+[node name="Difficulty2" parent="Center/Column/DifficultyPanel/Column/DifficultyRow" instance=ExtResource("2_button")]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-custom_minimum_size = Vector2(280, 88)
+size_flags_horizontal = 3
+theme_type_variation = &"ToggleButton"
 toggle_mode = true
 text = "Hard"
 
-[node name="DifficultyDescription" type="Label" parent="Center/Column"]
-unique_name_in_owner = true
+[node name="DescriptionBox" type="PanelContainer" parent="Center/Column/DifficultyPanel/Column"]
 layout_mode = 2
-custom_minimum_size = Vector2(960, 0)
-theme_override_colors/font_color = Color(0.75, 0.76, 0.72, 1)
-theme_override_font_sizes/font_size = 28
+theme_type_variation = &"InsetPanel"
+
+[node name="DifficultyDescription" type="Label" parent="Center/Column/DifficultyPanel/Column/DescriptionBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.784314, 0.815686, 0.847059, 1)
 text = ""
-horizontal_alignment = 1
 autowrap_mode = 2
 
-[node name="NewGameButton" parent="Center/Column" instance=ExtResource("2_button")]
+[node name="NewGameButton" parent="Center/Column/DifficultyPanel/Column" instance=ExtResource("2_button")]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
+theme_type_variation = &"PrimaryButtonLarge"
 text = "New Game"
 
-[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty0" to="." method="_on_difficulty_pressed" binds= [0]]
-[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty1" to="." method="_on_difficulty_pressed" binds= [1]]
-[connection signal="pressed" from="Center/Column/DifficultyRow/Difficulty2" to="." method="_on_difficulty_pressed" binds= [2]]
-[connection signal="pressed" from="Center/Column/NewGameButton" to="." method="_on_new_game_pressed"]
+[connection signal="pressed" from="Center/Column/DifficultyPanel/Column/DifficultyRow/Difficulty0" to="." method="_on_difficulty_pressed" binds= [0]]
+[connection signal="pressed" from="Center/Column/DifficultyPanel/Column/DifficultyRow/Difficulty1" to="." method="_on_difficulty_pressed" binds= [1]]
+[connection signal="pressed" from="Center/Column/DifficultyPanel/Column/DifficultyRow/Difficulty2" to="." method="_on_difficulty_pressed" binds= [2]]
+[connection signal="pressed" from="Center/Column/DifficultyPanel/Column/NewGameButton" to="." method="_on_new_game_pressed"]

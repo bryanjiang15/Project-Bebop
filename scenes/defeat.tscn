@@ -1,7 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/view/end_screen.gd" id="1_end"]
 [ext_resource type="PackedScene" path="res://scenes/ui/menu_button.tscn" id="2_button"]
+[ext_resource type="Theme" path="res://assets/art/arcade/ui/arcade_theme.tres" id="3_theme"]
 
 [node name="Defeat" type="Control"]
 layout_mode = 3
@@ -10,6 +11,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("3_theme")
 script = ExtResource("1_end")
 
 [node name="Background" type="ColorRect" parent="."]
@@ -34,10 +36,10 @@ layout_mode = 2
 theme_override_constants/separation = 28
 
 [node name="Title" type="Label" parent="Center/Column"]
+theme_type_variation = &"TitleLabel"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.94, 0.9, 1)
-theme_override_font_sizes/font_size = 96
 text = "Defeat"
 horizontal_alignment = 1
 
@@ -46,7 +48,6 @@ unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(1400, 0)
 theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 32
 text = ""
 horizontal_alignment = 1
 autowrap_mode = 2
@@ -55,7 +56,6 @@ autowrap_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.78, 0.74, 1)
-theme_override_font_sizes/font_size = 32
 text = "Player        Score        Tiles        Cities        Pop        Result"
 horizontal_alignment = 1
 
@@ -79,7 +79,6 @@ color = Color(0.85, 0.29, 0.24, 1)
 [node name="Text" type="Label" parent="Center/Column/ScoreTable/ScoreRow"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.96, 0.95, 0.9, 1)
-theme_override_font_sizes/font_size = 36
 text = "You    0    0 tiles    0 cities    0 pop    "
 vertical_alignment = 1
 
@@ -89,7 +88,6 @@ layout_mode = 2
 custom_minimum_size = Vector2(1400, 0)
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.82, 0.74, 0.74, 1)
-theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 autowrap_mode = 1
 
