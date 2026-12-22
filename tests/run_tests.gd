@@ -6613,13 +6613,13 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	_ok(_strip_count(layer, "vfx") == changed_n and changed_n > 1, "grow forest plays one burst per changed tile")
 	var terrain := _first_strip(layer, "terrain")
 	_ok(terrain != null and terrain.label == "FOREST" and str(terrain.texture.resource_path).ends_with("popup_terrain_blank.png"), "grow forest reads FOREST on the short strip")
-	_ok(terrain != null and is_equal_approx(terrain.play_seconds(), 0.55), "a terrain popup lasts 0.55s")
+	_ok(terrain != null and is_equal_approx(terrain.play_seconds(), 1.0), "a terrain popup lasts 1.0s")
 	var vfx := _first_strip(layer, "vfx")
 	_ok(vfx != null and vfx.hframes == 8 and str(vfx.texture.resource_path).ends_with("vfx_grow_forest.png"), "the burst is the 8-frame grow-forest sheet")
-	_ok(vfx != null and is_equal_approx(vfx.play_seconds(), 0.55), "grow-forest VFX matches the terrain popup life")
+	_ok(vfx != null and is_equal_approx(vfx.play_seconds(), 1.0), "grow-forest VFX matches the terrain popup life")
 	if vfx != null:
 		var vfx_y := vfx.position.y
-		vfx.call("_process", 0.55 * FrameStrip.RISE_FRAC)
+		vfx.call("_process", 1.0 * FrameStrip.RISE_FRAC)
 		_ok(is_equal_approx(vfx.position.y, vfx_y), "VFX does not rise")
 	for child in layer.get_children():
 		if child is FrameStrip and not child.is_queued_for_deletion():

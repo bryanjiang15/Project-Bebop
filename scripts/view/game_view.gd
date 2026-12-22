@@ -70,6 +70,7 @@ const _CITY_TOWN_MASK: Texture2D = preload("res://assets/art/city_town_mask.png"
 ## Camera linger stays at camera.event_focus_linger_sec (1.5).
 const _HIT_FLASH_SEC := 0.25
 const _POPUP_SEC := 0.55
+const _TERRAIN_POPUP_SEC := 1.0
 const _TOWN_POPUP_SEC := 0.70
 ## Unit and city sprite rects, top-left relative to the ground point.
 const _UNIT_SPRITE := Rect2(-32, -56, 64, 72)
@@ -1421,7 +1422,11 @@ func _fx_seconds(wanted: float, cap: float = -1.0) -> float:
 
 
 func _art_seconds(cat: String = "") -> float:
-	var wanted := _TOWN_POPUP_SEC if cat == "town" else _POPUP_SEC
+	var wanted := _POPUP_SEC
+	if cat == "town":
+		wanted = _TOWN_POPUP_SEC
+	elif cat == "terrain":
+		wanted = _TERRAIN_POPUP_SEC
 	return _fx_seconds(wanted)
 
 
