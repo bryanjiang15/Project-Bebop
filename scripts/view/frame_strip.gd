@@ -4,7 +4,8 @@ extends Sprite2D
 ## One horizontal strip (popup or spell burst). Plays through, then frees itself.
 ## Popup placement follows layout_popups in the arcade art script: first lane
 ## above the ground point, nudge sideways, then rise at most one hex face,
-## then a side step.
+## then a side step. Play motion is a short ease-out rise, front-loaded frames,
+## and a crisp fade-out (view-only; not config).
 
 const POPUP_FRAMES := 6
 const VFX_FRAMES := 8
@@ -16,6 +17,13 @@ const MAX_RISE := 108.0
 const SIDE_GAP := 4.0
 const HEX_FACE := 128.0
 const BLOCKER_INSET := 6.0
+## Pixel rise during play. Town is a touch punchier.
+const RISE_PX := 10.0
+const TOWN_RISE_PX := 14.0
+## Fractions of lifetime. Frames finish early so the hop reads snappy.
+const RISE_FRAC := 0.30
+const FRAME_END_FRAC := 0.55
+const FADE_FRAC := 0.25
 
 ## damage, terrain, town, building, or vfx. The view test reads this.
 var cat: String = ""
@@ -31,6 +39,21 @@ var _left: float = 0.0
 var _frames: int = 1
 var _has_size: bool = false
 var _size: Vector2 = Vector2.ZERO
+var _base_pos: Vector2 = Vector2.ZERO
+var _rise_px: float = RISE_PX
+
+
+func play_seconds() -> float:
+	return _duration
+
+
+func seconds_left() -> float:
+	return _left
+
+
+## Placement before the play rise. Tests use this so a concurrent frame cannot flake the lane check.
+func base_position() -> Vector2:
+	return _base_pos
 
 
 func play(strip: Texture2D, frames: int, seconds: float) -> void:
@@ -40,9 +63,7 @@ func play(strip: Texture2D, frames: int, seconds: float) -> void:
 	vframes = 1
 	frame = 0
 	frame_index = 0
-	_duration = maxf(seconds, 0.01)
-	_left = _duration
-	set_process(true)
+	_start(seconds)
 
 
 ## Blank strip when the label fits. A wider label leaves the texture empty and
@@ -63,9 +84,7 @@ func play_label(text: String, kind: String, seconds: float) -> void:
 		vframes = 1
 		frame = 0
 		frame_index = 0
-		_duration = maxf(seconds, 0.01)
-		_left = _duration
-		set_process(true)
+		_start(seconds)
 	else:
 		play(row["strip"], POPUP_FRAMES, seconds)
 	var glyphs := get_node_or_null("Glyphs") as CanvasItem
@@ -148,12 +167,35 @@ static func _hits(rect: Rect2, occupied: Array, blocker_count: int) -> bool:
 	return false
 
 
+func _start(seconds: float) -> void:
+	_duration = maxf(seconds, 0.01)
+	_left = _duration
+	_base_pos = position
+	_rise_px = 0.0 if cat == "vfx" else (TOWN_RISE_PX if cat == "town" else RISE_PX)
+	modulate.a = 1.0
+	set_process(true)
+
+
+func _ease_out(t: float) -> float:
+	var u := clampf(t, 0.0, 1.0)
+	return 1.0 - (1.0 - u) * (1.0 - u)
+
+
 func _process(delta: float) -> void:
 	_left -= delta
 	var t := 1.0 - clampf(_left / _duration, 0.0, 1.0)
-	frame_index = mini(_frames - 1, int(t * float(_frames)))
+	var frame_t := _ease_out(clampf(t / FRAME_END_FRAC, 0.0, 1.0))
+	frame_index = mini(_frames - 1, int(frame_t * float(_frames)))
+	if frame_t >= 1.0:
+		frame_index = _frames - 1
 	if texture != null:
 		frame = frame_index
+	var rise := roundf(_rise_px * _ease_out(clampf(t / RISE_FRAC, 0.0, 1.0)))
+	position = _base_pos + Vector2(0.0, -rise)
+	if t >= 1.0 - FADE_FRAC:
+		modulate.a = clampf((1.0 - t) / FADE_FRAC, 0.0, 1.0)
+	else:
+		modulate.a = 1.0
 	if not label.is_empty():
 		var glyphs := get_node_or_null("Glyphs") as CanvasItem
 		if glyphs != null:

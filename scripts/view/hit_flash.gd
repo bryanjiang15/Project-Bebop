@@ -1,6 +1,6 @@
 extends Node2D
 
-## Short red overlay on a focused hit. Duration stays inside the linger.
+## Short red overlay on a focused hit. Duration is view-only (0.25s), capped by the linger.
 
 @onready var _tint: CanvasItem = $Tint
 

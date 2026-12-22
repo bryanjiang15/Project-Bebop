@@ -66,9 +66,12 @@ const _CITY_VILLAGE: Texture2D = preload("res://assets/art/city_village.png")
 const _CITY_VILLAGE_MASK: Texture2D = preload("res://assets/art/city_village_mask.png")
 const _CITY_TOWN: Texture2D = preload("res://assets/art/city_town.png")
 const _CITY_TOWN_MASK: Texture2D = preload("res://assets/art/city_town_mask.png")
-## View-only. Flash and the damage popup stay inside camera.event_focus_linger_sec.
-const _HIT_FLASH_FRAC := 0.25
-const _DAMAGE_NUMBER_FRAC := 1.0
+## View-only lifetimes. Cap to the linger when that hold is shorter.
+## Camera linger stays at camera.event_focus_linger_sec (1.5).
+const _HIT_FLASH_SEC := 0.25
+const _POPUP_SEC := 0.55
+const _TERRAIN_POPUP_SEC := 1.0
+const _TOWN_POPUP_SEC := 0.70
 ## Unit and city sprite rects, top-left relative to the ground point.
 const _UNIT_SPRITE := Rect2(-32, -56, 64, 72)
 const _CITY_SPRITE := Rect2(-64, -74, 128, 128)
@@ -1329,8 +1332,8 @@ func _play_focus_fx(notice: Dictionary) -> void:
 	var cell: Vector2i = notice["cell"]
 	var lost := int(notice.get("hp_lost", 0))
 	var linger := _timing_seconds(_config.camera_event_focus_linger_sec)
-	var flash_sec := minf(linger * _HIT_FLASH_FRAC, linger)
-	var number_sec := minf(linger * _DAMAGE_NUMBER_FRAC, linger)
+	var flash_sec := _fx_seconds(_HIT_FLASH_SEC, linger)
+	var number_sec := _fx_seconds(_POPUP_SEC, linger)
 	var flash := _HIT_FLASH_SCENE.instantiate() as Node2D
 	flash.position = _map.map_to_local(cell)
 	if _highlight_origin != Vector2.ZERO:
@@ -1356,7 +1359,6 @@ func _play_art_events() -> void:
 	var events := setup.take_art_events()
 	if events.is_empty():
 		return
-	var seconds := _art_seconds()
 	var space := _popup_space()
 	var occupied: Array = space["rects"]
 	var blockers := int(space["blockers"])
@@ -1364,6 +1366,7 @@ func _play_art_events() -> void:
 		var row: Dictionary = event
 		var cat := str(row.get("cat", ""))
 		var cell: Vector2i = row["cell"]
+		var seconds := _art_seconds(cat)
 		if cat == "terrain":
 			if _art_seen(cell):
 				var land := PopupText.terrain_text(str(row.get("land", "")))
@@ -1409,10 +1412,22 @@ func _spawn_popup_in(cell: Vector2i, kind: String, cat: String, text: String, la
 	return popup
 
 
-func _art_seconds() -> float:
-	if _config == null:
-		return 0.0
-	return _timing_seconds(_config.camera_event_focus_linger_sec)
+## Wanted seconds, zeroed in headless unless honor_timing_in_headless.
+## When `cap` is a live linger (> 0), the FX stay inside that hold.
+func _fx_seconds(wanted: float, cap: float = -1.0) -> float:
+	var sec := _timing_seconds(wanted)
+	if cap > 0.0:
+		sec = minf(sec, cap)
+	return sec
+
+
+func _art_seconds(cat: String = "") -> float:
+	var wanted := _POPUP_SEC
+	if cat == "town":
+		wanted = _TOWN_POPUP_SEC
+	elif cat == "terrain":
+		wanted = _TERRAIN_POPUP_SEC
+	return _fx_seconds(wanted)
 
 
 func _art_seen(cell: Vector2i) -> bool:
