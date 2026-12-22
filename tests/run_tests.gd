@@ -6120,6 +6120,10 @@ func _event_fx_survives_refresh() -> void:
 	_ok(number != null and number.cat == "damage" and number.hframes == 6, "damage popup is the 6-frame strip")
 	_ok(number != null and number.label == "-17", "damage popup text is the hit's hp_lost")
 	_ok(number != null and number.label_plate, "a two-digit hit is wider than the -3 plate")
+	_ok(
+		number != null and is_equal_approx(number.play_seconds(), 0.55),
+		"damage popup life is 0.55s, not the full linger"
+	)
 	_ok(_hit_fx_labels(layer) == 0, "the red -N label is gone")
 	view.call("_refresh_board")
 	_ok(
@@ -6130,8 +6134,23 @@ func _event_fx_survives_refresh() -> void:
 		and _fx_counts(layer) == Vector2i(1, 1),
 		"refresh during linger leaves exactly one flash and one number"
 	)
-	flash.call("_process", 10.0)
-	number.call("_process", 10.0)
+	if number != null:
+		var start_y := number.position.y
+		number.call("_process", 0.55 * FrameStrip.RISE_FRAC)
+		_ok(
+			number.position.y < start_y - 1.0 and number.modulate.a > 0.99,
+			"damage popup rises early and stays opaque through the rise"
+		)
+		number.call("_process", 0.55 * FrameStrip.FRAME_END_FRAC - 0.55 * FrameStrip.RISE_FRAC)
+		_ok(number.frame_index == FrameStrip.POPUP_FRAMES - 1, "strip frames finish by mid-life")
+		number.call("_process", 0.55 * 0.85 - 0.55 * FrameStrip.FRAME_END_FRAC)
+		_ok(number.modulate.a < 0.99 and number.modulate.a > 0.0, "damage popup fades in the last quarter")
+		_ok(not number.is_queued_for_deletion(), "damage popup still lives before its 0.55s ends")
+		number.call("_process", 1.0)
+	else:
+		flash.call("_process", 10.0)
+	if flash != null and not flash.is_queued_for_deletion():
+		flash.call("_process", 10.0)
 	_ok(flash.is_queued_for_deletion() and number.is_queued_for_deletion(), "both finish and free normally")
 
 	var dead_cell := unit.cell
@@ -6161,7 +6180,7 @@ func _event_fx_survives_refresh() -> void:
 	)
 	if number != null:
 		var ground: Vector2 = (view.get_node("%Map") as TileMapLayer).map_to_local(dead_cell)
-		var bottom := number.position.y + number.frame_size().y
+		var bottom := number.base_position().y + number.frame_size().y
 		_ok(is_equal_approx(bottom, ground.y - FrameStrip.LANE_UNIT), "the damage popup sits one unit lane above the ground point")
 	if flash != null:
 		flash.call("_process", 10.0)
@@ -6552,6 +6571,11 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	_ok(city.population >= 4 and _strip_count(layer, "town") == 1, "the town threshold plays one TOWN! popup")
 	var town := _first_strip(layer, "town")
 	_ok(town != null and town.label == "TOWN!" and str(town.texture.resource_path).ends_with("popup_building_blank.png"), "the town popup reads TOWN! on the building strip")
+	_ok(town != null and is_equal_approx(town.play_seconds(), 0.70), "TOWN! lasts 0.70s, punchier than a routine popup")
+	if town != null:
+		var town_y := town.position.y
+		town.call("_process", 0.70 * FrameStrip.RISE_FRAC)
+		_ok(town.position.y <= town_y - FrameStrip.TOWN_RISE_PX + 0.5, "TOWN! rises 14px")
 	var plot := city.cell
 	for cell in setup.territory_cells(city):
 		if cell != city.cell:
@@ -6566,6 +6590,7 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	_ok(_strip_count(layer, "building") == 1, "a finished building plays one building popup")
 	var building_popup := _first_strip(layer, "building")
 	_ok(building_popup != null and building_popup.label == "GRANARY", "the building popup reads the building's name")
+	_ok(building_popup != null and is_equal_approx(building_popup.play_seconds(), 0.55), "a building popup lasts 0.55s")
 
 	for child in layer.get_children():
 		if child is FrameStrip:
@@ -6588,8 +6613,14 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 	_ok(_strip_count(layer, "vfx") == changed_n and changed_n > 1, "grow forest plays one burst per changed tile")
 	var terrain := _first_strip(layer, "terrain")
 	_ok(terrain != null and terrain.label == "FOREST" and str(terrain.texture.resource_path).ends_with("popup_terrain_blank.png"), "grow forest reads FOREST on the short strip")
+	_ok(terrain != null and is_equal_approx(terrain.play_seconds(), 0.55), "a terrain popup lasts 0.55s")
 	var vfx := _first_strip(layer, "vfx")
 	_ok(vfx != null and vfx.hframes == 8 and str(vfx.texture.resource_path).ends_with("vfx_grow_forest.png"), "the burst is the 8-frame grow-forest sheet")
+	_ok(vfx != null and is_equal_approx(vfx.play_seconds(), 0.55), "grow-forest VFX matches the terrain popup life")
+	if vfx != null:
+		var vfx_y := vfx.position.y
+		vfx.call("_process", 0.55 * FrameStrip.RISE_FRAC)
+		_ok(is_equal_approx(vfx.position.y, vfx_y), "VFX does not rise")
 	for child in layer.get_children():
 		if child is FrameStrip and not child.is_queued_for_deletion():
 			child.call("_process", 10.0)
@@ -6609,7 +6640,24 @@ func _check_arcade_board(view: Node, layer: Node2D, setup: GameSetup) -> void:
 			child.call("_process", 10.0)
 
 
+func _test_popup_motion() -> void:
+	var packed := load("res://scenes/view/info_popup.tscn") as PackedScene
+	var strip := packed.instantiate() as FrameStrip
+	root.add_child(strip)
+	strip.cat = "damage"
+	strip.position = Vector2(100, 200)
+	strip.play_label("-3", "damage", 0.55)
+	_ok(is_equal_approx(strip.play_seconds(), 0.55), "play_label stores the asked lifetime")
+	var y0 := strip.position.y
+	strip.call("_process", 0.55 * FrameStrip.RISE_FRAC)
+	_ok(strip.position.y == y0 - FrameStrip.RISE_PX, "a routine popup rises 10px on integer pixels")
+	strip.call("_process", 0.55)
+	_ok(strip.is_queued_for_deletion(), "a popup frees when its life ends")
+	strip.queue_free()
+
+
 func _test_popup_text() -> void:
+	_test_popup_motion()
 	_ok(PopupText.measure("TOWN!", 2) == 98, "TOWN! is 98px at scale 2")
 	_ok(PopupText.measure("-3", 2) == 38, "-3 is 38px at scale 2")
 	_ok(PopupText.measure("FOREST", 2) == 118, "FOREST fills the short terrain box")
